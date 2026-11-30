@@ -4,8 +4,8 @@ These instructions apply to the entire repository. The team develops different s
 
 ## 1. Read before making changes
 
-1. Read this file and [docs/context.md](docs/context.md).
-2. Read the relevant sections of [docs/initial-architecture.md](docs/initial-architecture.md).
+1. Read this file, especially [§10 How the app is put together](#10-how-the-app-is-put-together), and [docs/context.md](docs/context.md).
+2. Read the relevant sections of [docs/initial-architecture.md](docs/initial-architecture.md) and the feature plan of the area you touch ([docs/plans/](docs/plans/), [docs/features/](docs/features/)). The trainer side follows [docs/plans/trainer-redesign.md](docs/plans/trainer-redesign.md).
 3. Inspect the current project structure, shared theme, reusable components, navigation, and a neighboring screen before implementing a view.
 4. Follow the current task's scope. The full product vision is not a requirement to build every feature on every screen.
 
@@ -16,7 +16,7 @@ Project references:
 - [Trainer home reference](https://stitch.google.com/preview/10185753988111686080?node-id=9acd328f840f4cadb3c924fe2a4600da).
 - [Client home reference](https://stitch.google.com/preview/10185753988111686080?node-id=dc7266cd82054bb29fee2f24aa0c5029).
 
-**Repository status when these instructions were created:** documentation only, with no application scaffold, shared theme, or runnable build yet. Do not describe proposed modules, dependencies, or commands as already implemented. Inspect the repository again on each task as this will change.
+**Repository status (2026-11-30):** a working Kotlin Multiplatform app (Android and a desktop runner), a Ktor server with PostgreSQL, shared DTOs and tests. §10 describes how the pieces fit and how to run them; [README.md](README.md) has the full command list. Inspect the repository again on each task: teammates work in parallel and the code changes.
 
 **Decision status:** `initial-architecture.md` is a draft, including proposals, alternatives, open questions G1–G15, and placeholder targets. Use it as the proposed technical direction, not evidence that every choice has been agreed. Follow explicit task requirements and later recorded team decisions; report material conflicts. Do not silently decide unresolved product policies while implementing a view.
 
@@ -40,7 +40,7 @@ Health integrations (Garmin/Health Connect and Apple Health) and iOS are later w
 
 **The target is a minimal, calm, practical fitness app. Users should immediately understand what matters and what they can do next.**
 
-- Stitch establishes the visual direction, not a screen-by-screen implementation specification. Keep its light surfaces, warm orange accents, strong hierarchy, and rounded components; simplify its content, oversized imagery, repeated controls and decorative effects.
+- Stitch establishes the visual direction, not a screen-by-screen implementation specification. Keep its light surfaces, calm teal accents (changed from the reference orange), strong hierarchy, and rounded components; simplify its content, oversized imagery, repeated controls and decorative effects.
 - Give each screen one clear purpose and one dominant next action where appropriate. Repeated row actions are allowed; competing full-width primary actions are not the default.
 - Show essential information first. Put advanced fields and secondary actions in detail views, expandable sections, menus or sheets.
 - Use whitespace, typography and grouping before adding containers, borders or shadows. Do not wrap every row in a separate card or nest cards unnecessarily.
@@ -62,16 +62,16 @@ The values below are a repository baseline derived from the linked Stitch refere
 | Main text | `#0F172A` | Titles and primary content. |
 | Secondary text | `#565E74` | Supporting information. |
 | Outline | `#E2E8F0` | Subtle separators and boundaries. |
-| Brand accent | `#FF6B00` | Highlights, selected accents and accent containers. |
-| Strong brand | `#A04100` | Readable brand text and filled primary controls. |
-| Soft accent / text | `#FFF0E6` / `#572000` | Tinted brand surfaces with dark text. |
+| Brand accent | `#14B8A6` | Highlights, selected accents and accent containers. |
+| Strong brand | `#0F766E` | Readable brand text and filled primary controls. |
+| Soft accent / text | `#CCFBF1` / `#134E4A` | Tinted brand surfaces with dark text. |
 | Success / container | `#15803D` / `#DCFCE7` | Confirmed, completed or successfully saved states. |
 | Warning | `#D97706` | Attention indicators; check contrast for text. |
 | Error accent | `#EF4444` | Error indicators; not an automatic text/background pair. |
 | Error container / text | `#FFDAD6` / `#93000A` | Readable error messages and destructive context. |
 
 - Use semantic theme roles rather than hard-coded hex values inside feature screens. Centralize any additional foreground/container pairs.
-- Bright orange with small white text does not provide sufficient contrast. Use white on the strong brand color, or dark text on a suitable orange/tinted container, verified for contrast.
+- The bright brand accent with small white text does not provide sufficient contrast. Use white on the strong brand color, or dark text on a suitable tinted container, verified for contrast.
 - Status must have a label or icon as well as color. Keep brand emphasis distinct from warning and error semantics.
 - Start with the light reference. If the app supports dark mode, use the shared dark theme consistently; do not invent it separately for a feature.
 
@@ -83,6 +83,7 @@ The values below are a repository baseline derived from the linked Stitch refere
 - Use `dp` for layout and `sp` for text. Shared spacing scale: **4, 8, 12, 16, 20, 24, 32 dp**. Default screen gutter: **20 dp**; card padding: **16 dp**; section gap: **24 dp**; related-item gap: **8–12 dp**.
 - Baseline radii: **16 dp** for cards and inputs; **24–32 dp** for larger sheets or feature cards; pill shapes for chips and rounded buttons. Expose these through shared shape tokens, not local constants.
 - Prefer flat surfaces and subtle borders or low elevation. Avoid heavy shadows, glow effects, glass effects and ornamental gradients.
+- Recorded decision (2026-11-26, trainer redesign, [docs/plans/trainer-redesign.md](docs/plans/trainer-redesign.md)): one **hero card** per screen may use the strong-brand fill with two soft decorative circles (`HeroCard`); routine cards are white and borderless with a 20–24 dp radius on the light background; widgets lead with a coloured icon tile (`IconTile`); people are shown with their profile photo (`Portrait`). The active bottom-navigation tab sits on a soft-accent pill (shared with the client shell).
 - Use one Material-style icon set, generally outlined, at a consistent size (usually **24 dp**) with at least **48 × 48 dp** interactive targets. Use actual vector icons, not icon-font ligature strings or emoji as interface controls.
 - Use photos and video thumbnails only when they convey identity or exercise content. Keep aspect ratios and placeholders consistent; avoid large stock-photo sections on routine task screens.
 
@@ -101,7 +102,7 @@ Before building a feature, reuse or extend the shared equivalent of:
 These are component responsibilities, not prescribed class names or an instruction to build an unused component library. Follow established naming and placement once code exists. Introduce a missing shared primitive when the current feature needs it, with a small reusable API.
 
 - The application shell owns global navigation and top-level destinations. Feature screens must not render their own competing bottom navigation or recreate the entire shell.
-- Top-level navigation is role-aware and stable. The references suggest trainer Start/Calendar/Clients/Finance and client Start/Calendar/Workout/Progress/Wallet; these are reference groupings, not finalized routes. Follow the implemented navigation contract and recorded team decisions.
+- Top-level navigation is role-aware and stable. Recorded decision (2026-11-26): the trainer has exactly four tabs, **Start, Kalendarz, Podopieczni, Plany** (no Finance tab; the plus adds a session, blocks time or invites a trainee; chat and profile are in the top bar). The client tabs follow the client shell. Follow the implemented navigation contract (§10) and recorded team decisions.
 - Detail screens use the shared back-navigation pattern. Render titles, avatars and actions once; do not copy the mockups' duplicated headers or notification controls.
 - Use sheets/dialogs for short contextual decisions, and full screens for longer editing tasks. Preserve input when validation or a request fails.
 - Keep actions reachable above the keyboard and system bars. Scroll content clear of fixed buttons and bottom navigation. Do not reproduce the browser preview's phone frame or fixed viewport height.
@@ -127,7 +128,7 @@ The following are implementation guardrails from the requirements and proposed a
 - **Scheduling:** a client's request is not a confirmed booking. During reschedule negotiation, the original session stays confirmed until acceptance succeeds. Show requested, confirmed, rejected, cancelled and completed states accurately; the server resolves availability conflicts.
 - **Cancellation:** policies belong to trainers and are versioned. Show a fresh server quote before fee-bearing actions; do not hard-code a universal 24-hour rule. Trainer cancellation does not charge the client. The trainer may waive fees according to the supported workflow.
 - **Payments:** money uses integer minor units plus a currency code. Charges, money received, outstanding debt and payouts are different values. A client-side success callback does not prove settlement; show pending until authoritative confirmation. Use test mode during the university phase.
-- **Client list:** show the overdue-payment yes/no flag. Detailed financial amounts belong in the appropriate authorized finance flow, not the general client list.
+- **Client list:** recorded decision (2026-11-26): every session is paid by card when it is booked, so the trainer's client list shows no payment flag; the weekly sum of payments is a widget on the trainer's Start. Detailed financial amounts still belong in an authorized finance flow, not the general client list. Archiving a client is the trainer's own, reversible list state; it does not end the relationship.
 - **Plans:** assigned plan versions and completed workout logs are separate. Editing a template must not rewrite historical assignments or actual results. Independent workouts need not have a booked session.
 - **Workout logging:** persist every set locally and survive process death. Cached plans, history and logging support offline work. Show pending/failed/conflicting synchronization; retry must not duplicate sets. The rest timer is based on a stored end time.
 - **Server-dependent actions:** bookings, payments and fee-bearing changes need server confirmation. An offline attempt is unsent/pending, never silently successful.
@@ -153,7 +154,60 @@ The draft proposes Kotlin Multiplatform (`shared`, `androidApp`, later `iosApp`)
 3. Keep changes within the feature and necessary integration points. Preserve teammates' uncommitted work and avoid unrelated formatting, dependency updates or restructuring.
 4. Changes to shared theme tokens, component APIs, navigation or domain contracts affect other views: make them explicit in the change summary, keep compatibility where practical, and update affected callers. Significant product/design changes should be recorded as team decisions rather than introduced silently in one feature.
 5. Validate the view against another screen for color, typography, padding, shapes, action hierarchy, navigation and state feedback. Check small-screen layout, larger font settings, keyboard/insets and long localized text when runnable tooling is available.
-6. Run the build/lint/tests actually configured in the repository and relevant to the change. Cover meaningful behavior such as state transitions, validation, offline persistence or duplicate submission; do not add tests that merely restate layout constants. No build commands exist at documentation-only initialization: do not invent successful checks.
+6. Run the build/lint/tests actually configured in the repository and relevant to the change (§10, "Build, run and test"). Cover meaningful behavior such as state transitions, validation, offline persistence or duplicate submission; do not add tests that merely restate layout constants. Report failures as they are: never claim a check you did not run.
 7. In the handoff, state the implemented role/view, shared changes, routes/contracts used, validation performed, and any remaining integration gaps. Include a screenshot or preview when the UI can be rendered. Clearly distinguish verified behavior from assumptions.
 
-**Maintenance:** `AGENTS.md` is identical to`CLAUDE.md`.
+## 10. How the app is put together
+
+A map for anyone building or connecting a component. It describes the code as of 2026-11-30; check the files named here before relying on a detail.
+
+### Modules
+
+| Module | What lives there |
+| --- | --- |
+| `:contract` | DTOs and enums shared by app and server (`com.trainingapp.contract.*`). Trainer API types are in `contract/api/TrainerApi.kt`. Add fields with defaults so older clients and servers keep working. |
+| `:shared:domain`, `:shared:data` | Platform-free domain (plans, workouts, exercises) and data plumbing (`ApiClient`, auth config, token providers). |
+| `:shared` | The trainer views (`pl.trainer.*`: `domain`, `data`, `presentation`, `ui`) and the trainer shell plus shared features (`pl.trainerapp.*`: `shell`, `feature/chat`, `feature/trainerprofile`, `feature/trainerfinance`, `core`). Also the trainer visual primitives in `pl/trainer/ui/Visuals.kt`. |
+| `:shared:designsystem` | Theme and components used by the client, guest and workout modules. It depends on `:shared`, so `:shared` cannot use it; the trainer side has equivalent primitives in `Visuals.kt` and `Components.kt`. |
+| `:shared:feature:{guest,client,workout-builder,workout-logging}` | Sign-in and guest browsing; the client shell; the plan editor and exercise library; workout logging. |
+| `:shared:app` | Glue: `App.kt` (navigation graph and role shells), `AppModule.kt` (Koin bindings, remote vs demo), `TrainerShell.kt` (builds the trainer integrations), `TrainerPlans.kt` (Plany tab and plan sections). Cross-module wiring belongs here, not inside a feature. |
+| `:androidApp`, `desktopApp` | Platform entry points. `MainActivity` also handles `trainingapp://join/CODE` invite links. |
+| `:server` | One Ktor process: client/guest API under `/v1/...`, trainer API under `/api/v1/trainer/...`; Exposed + Flyway on PostgreSQL. |
+
+### Trainer side: from tab to server
+
+- **Shell** (`pl/trainerapp/shell/AppShell.kt`): the four tabs, the plus and the full-screen views above the tabs (chats, one chat, profile, technique video). Start, Kalendarz and Podopieczni are the trainer feature; Plany is the app's `TrainerPlansTab`.
+- **Trainer feature** (`pl/trainer/ui/TrainerApp.kt`): one `TrainerViewModel` (`presentation/TrainerViewModel.kt`) with an immutable `TrainerUiState` and a `Route` back stack (`SessionDetail`, `ClientDetail`, `Requests`, `History`, `Payments`, `Workout`, editors). Screens get state and callbacks; they never call repositories.
+- **What the trainer views need from outside** is one object, `TrainerIntegrations` (`pl/trainer/ui/TrainerIntegrations.kt`): open chats/a chat/the profile/a technique video, the plan section (from the workout builder), the share sheet, the trainer's name. Every member is optional so screens stay previewable; a missing one hides its control. To connect something new, add an optional member there and fill it in `shared/app/.../TrainerShell.kt` (shell links come from `TrainerShellLinks`).
+- **Data**: `TrainerRepository` (`pl/trainer/domain/Models.kt`) with `RemoteTrainerRepository` (calls `/api/v1/trainer/...`, maps DTOs in `TrainerApiMappers.kt`) and `DemoTrainerRepository` (synthetic data for previews and tests, `DemoProgress.kt`, `DemoSchedulingStore`). New repository methods get a default that throws `TrainerException(Failure.Load)` so other implementations keep compiling; implement both remote and demo. Errors map to `Failure` (`Denied` = not allowed or not shared, `Offline`, `Conflict`, ...).
+- **Dashboard** (`GET trainer/dashboard`, `TrainerCalendar.dashboard`): clients, sessions, blocks, notes, session comments, `serverNow` and technique videos waiting for a reply. "Next"/"past" use `serverNow`, never the device clock.
+
+| Trainer feature | Screens | Server |
+| --- | --- | --- |
+| Start: next session, Wymaga reakcji (requests + unanswered videos), weekly payments, session history (attendance ✓/✗, correctable) | `StartScreen.kt` | `trainer/dashboard`, `trainer/finance`, `sessions/{id}/complete\|no-show\|attendance` |
+| Kalendarz: day/week, inline accept/reject, free gaps, blocks | `CalendarScreen.kt`, `EditorScreens.kt` | `trainer/sessions`, `trainer/blocks` |
+| Podopieczni: list/archive, invite link, client card (info, notes, plan, history of sessions and workouts, records, measurements) | `ClientsScreen.kt`, `DetailScreens.kt`, `ProgressScreens.kt` | `trainer/clients/...`, `trainer/invites`, `clients/{id}/workouts\|records\|measurements` |
+| Workout details: plan vs result set by set | `ProgressScreens.kt` (`WorkoutResult.compare()` in `domain/Progress.kt`) | `clients/{id}/workouts` (carries the plan day) |
+| Session details: attendance, plan for the session, private comment | `DetailScreens.kt` + `TrainerPlanSection` | `sessions/{id}/...`, `clients/{id}/assigned-plan` |
+| Plany: my plans, editor, library with "Od trenera" note/video | `TrainerPlans.kt`, `:shared:feature:workout-builder` | `trainer/plans`, `trainer/exercises` |
+| Profile: data, gallery, gyms, working hours | `feature/trainerprofile`, `app/photos/ProfileGallery.kt` | `trainer/profile`, `trainer/gyms`, `trainer/availability`, `v1/me/gallery` |
+| Chat and technique-video review | `feature/chat` (`TechniqueVideoRoute`) | `v1/conversations/...`, media endpoints |
+
+### Rules learned the hard way
+
+- **Private reads need the trainee's grant.** Workouts, records, measurements and the health questionnaire check `identity.access_grant` scopes on the server (`WORKOUT_HISTORY`, `MEASUREMENTS`, `TECHNIQUE_VIDEOS`, `HEALTH_QUESTIONNAIRE`). A refusal is `403` → `Failure.Denied`; show it as "not shared" in that section, never as an error with retry.
+- **Plans vs results:** a session plan is stored as `SESSION` beside the client's `ACTIVE` plan; a workout log links to the plan version, plan day, planned exercise and planned set. The trainee may log less or differently; compare, never enforce. Version numbers stay on the server and are not shown to the trainer.
+- **Technique videos** arrive as chat messages. A trainer reply that attaches the same media marks the video answered; "Oznacz jako przejrzane" is device-local only. The shared video card (`DemoVideoCard`) labels a trainee's recording with `technique = true`.
+- **Back handling:** the shell's back handler is composed only while a full-screen view is open, so it wins over the tabs' handlers. Keep it that way when adding shell routes.
+- **Strings:** each module has its own `composeResources`. Trainer strings: `values` (English) and `values-pl` (Polish) in `:shared`; new trainer keys go into `redesign_strings.xml` in both. Some modules (`workout-builder`, `trainer_strings.xml`, `:shared:app`) are Polish-only. The Android app forces English for now (`MainActivity`, team request), so Polish-only screens look mixed: add both languages for new text.
+- **Database:** add a new `V<n>__name.sql` migration; never edit an applied one. `R__grants.sql` gives the app role rights on existing tables and default privileges for future ones; it re-runs only when its text changes. Server tests run as the owner, so they do not catch missing grants: check new tables against a long-lived local database too. `feature/stripe-payments` also has a `V4`; renumber before merging.
+
+### Build, run and test
+
+- **Server**: `docker compose -f server/docker-compose.yml up -d`, then `./gradlew -Ptrainer.ui=false :server:run` (port 8080; `DB_URL` selects another database). Dev auth: `Bearer dev.<subject>`; demo subjects `demo-trainer`, `demo-client`.
+- **App against the server**: `"-Ptrainer.backend=local"` (in `gradle.properties` locally, do not commit it); the emulator reaches the computer at `10.0.2.2`. Sign in with `trener@example.com` or `klient@example.com` and any password of 8+ characters (dev auth checks none). Default without it: demo data.
+- **Tests**: `./gradlew :server:test` (Docker running; trainer API tests use Testcontainers), `:shared:desktopTest`, `:shared:app:desktopTest`, feature `desktopTest`s, `:androidApp:assembleDebug`. Desktop UI tests write screenshots to `shared/build/reports/screenshots/` — use them to check visuals. Known failing before the redesign: `GuestIntegrationTest` ×2 and `TrainerFinanceViewModelTest` (number formatting).
+- **Emulator**: if the app shows an empty screen while it still responds, force-stop and relaunch it (an emulator rendering glitch, seen on API 37). `adb shell uiautomator dump` shows what is on screen even then.
+
+**Maintenance:** `AGENTS.md` is identical to `CLAUDE.md`. Update §10 when you change a module boundary, a shell or integration contract, a route, or a rule above.
+

@@ -51,9 +51,10 @@ import com.trainingapp.feature.workoutbuilder.resources.video_retry
 import com.trainingapp.feature.workoutbuilder.resources.video_state_failed
 import com.trainingapp.feature.workoutbuilder.resources.video_state_processing
 import com.trainingapp.feature.workoutbuilder.resources.video_state_queued
-import com.trainingapp.feature.workoutbuilder.resources.video_state_ready
 import com.trainingapp.feature.workoutbuilder.resources.video_state_uploading
 import com.trainingapp.feature.workoutbuilder.resources.video_title
+import com.trainingapp.feature.workoutbuilder.resources.video_technique_play
+import com.trainingapp.feature.workoutbuilder.resources.video_technique_title
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
@@ -64,7 +65,8 @@ private val VideoShape = RoundedCornerShape(24.dp) // AppShapes.featureCard
  * chip, the duration, and a play button only when the video is READY. While it uploads or processes, the card
  * shows that state instead, so an unfinished upload never looks playable.
  *
- * [asset] is `null` for a video picked in the form but not saved yet.
+ * [asset] is `null` for a video picked in the form but not saved yet. With [technique] the card shows a trainee's
+ * technique recording (chat, review), labelled as such instead of "Wideo wzorcowe".
  */
 @Composable
 fun DemoVideoCard(
@@ -73,6 +75,7 @@ fun DemoVideoCard(
     asset: MediaAsset?,
     modifier: Modifier = Modifier,
     onRetry: (() -> Unit)? = null,
+    technique: Boolean = false,
 ) {
     val colors = AppTheme.colors
     val thumbnail by produceState<ImageBitmap?>(null, thumbnailPath) { value = thumbnailPath?.let { loadLocalImage(it) } }
@@ -92,7 +95,7 @@ fun DemoVideoCard(
             } else {
                 thumbnail?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                 StatusChip(
-                    stringResource(Res.string.video_title),
+                    stringResource(if (technique) Res.string.video_technique_title else Res.string.video_title),
                     icon = Icons.Outlined.Videocam,
                     tone = StatusTone.Accent,
                     modifier = Modifier.align(Alignment.TopEnd).padding(Spacing.m),
@@ -111,7 +114,7 @@ fun DemoVideoCard(
                     )
                 }
                 if (playbackUrl != null) {
-                    val playLabel = stringResource(Res.string.video_play)
+                    val playLabel = stringResource(if (technique) Res.string.video_technique_play else Res.string.video_play)
                     Box(
                         Modifier
                             .align(Alignment.Center)
@@ -159,7 +162,8 @@ private fun VideoStatus(asset: MediaAsset?, onRetry: (() -> Unit)?) {
             Text(stringResource(Res.string.video_state_processing), style = AppTheme.type.compactBody, color = colors.textSecondary)
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(CircleShape), color = colors.brandStrong, trackColor = colors.softAccent)
         }
-        MediaState.READY -> StatusChip(stringResource(Res.string.video_state_ready), tone = StatusTone.Success)
+        // A ready video needs no label: its play button says so.
+        MediaState.READY -> Unit
         MediaState.FAILED -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = colors.onErrorContainer, modifier = Modifier.size(18.dp))
             Text(

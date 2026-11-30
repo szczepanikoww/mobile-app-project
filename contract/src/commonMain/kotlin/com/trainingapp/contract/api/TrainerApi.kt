@@ -74,6 +74,10 @@ data class ClientSummaryDto(
     val status: RelationshipStatus,
     /** The only financial fact the client list shows (CLAUDE.md §7). */
     val hasOverduePayment: Boolean,
+    /** The trainer moved the client to the archive; reversible, the relationship stays active. */
+    val archived: Boolean = false,
+    /** The gyms the client says they attend (names), for the client card. */
+    val gyms: List<String> = emptyList(),
 )
 
 @Serializable
@@ -90,6 +94,21 @@ data class TrainerDashboardDto(
     /** The latest private note per client id, written by this trainer. */
     val notes: Map<String, String>,
     val serverNow: ApiInstant,
+    /** The trainer's private comment per session id (only sessions that have one). */
+    val sessionComments: Map<String, String> = emptyMap(),
+    /** Technique videos clients sent in chat that the trainer has not answered yet, oldest first. */
+    val pendingVideos: List<PendingVideoDto> = emptyList(),
+)
+
+/** A client's technique video waiting for the trainer's reply ("Wymaga reakcji"). */
+@Serializable
+data class PendingVideoDto(
+    val mediaId: String,
+    /** Relationship id, like [ClientSummaryDto.id]. */
+    val clientId: String,
+    /** The chat caption, e.g. "Przysiad · seria 2/4 · 90 kg × 5". */
+    val caption: String,
+    val sentAt: ApiInstant,
 )
 
 @Serializable
@@ -107,6 +126,14 @@ data class CreateSessionRequest(
 
 @Serializable
 data class RevisionRequest(val revision: Int, val operationId: String? = null)
+
+/**
+ * Corrects a marked attendance: [attended] true turns a no-show into a completed session, false the other way.
+ * The correction moves no money: credits and charges of the first marking stay, and a no-show that was already
+ * charged a fee cannot be turned into "attended" here (CONFLICT).
+ */
+@Serializable
+data class AttendanceCorrectionRequest(val revision: Int, val attended: Boolean, val reason: String? = null)
 
 /** A full fee waiver with an optional reason the client can see (D8: full waivers only). */
 @Serializable
@@ -259,6 +286,10 @@ data class NoteDto(val id: String, val body: String, val createdAt: ApiInstant, 
 @Serializable
 data class SaveNoteRequest(val body: String)
 
+/** The trainer's private comment on a session; an empty [body] removes it. */
+@Serializable
+data class SessionCommentRequest(val body: String)
+
 /**
  * Private information the client enters about themself; the trainer reads it with the client's
  * HEALTH_QUESTIONNAIRE grant (decision: client-entered, see docs/features/trainer-backend.md). Dates `YYYY-MM-DD`.
@@ -280,7 +311,15 @@ data class ClientInformationDto(
 data class InviteDto(val code: String, val expiresAt: ApiInstant, val maxUses: Int, val usedCount: Int)
 
 @Serializable
-data class CreateInviteRequest(val validDays: Int = 7, val maxUses: Int = 1)
+data class CreateInviteRequest(val validDays: Int = 7, val maxUses: Int = 1) {
+    companion object {
+        /** The trainer's permanent invite link: these exact values; revoked by generating a new one. */
+        const val PERMANENT_DAYS = 3650
+        const val PERMANENT_USES = 10_000
+
+        fun permanent() = CreateInviteRequest(PERMANENT_DAYS, PERMANENT_USES)
+    }
+}
 
 // ---------------------------------------------------------------- profile and price list
 
@@ -463,11 +502,48 @@ data class WorkoutSetDto(
     val distanceMeters: Int? = null,
     val completedAt: ApiInstant? = null,
     val techniqueMediaId: String? = null,
+    /** The planned set this one was logged against; null for a set the client added. */
+    val plannedSetId: String? = null,
 )
 
 @Serializable
-data class WorkoutExerciseDto(val id: String, val exerciseId: String, val exerciseName: String, val sets: List<WorkoutSetDto>)
+data class WorkoutExerciseDto(
+    val id: String,
+    val exerciseId: String,
+    val exerciseName: String,
+    val sets: List<WorkoutSetDto>,
+    /** The planned exercise ([TargetExerciseDto.id]); null for an exercise the client added ("spoza planu"). */
+    val plannedExerciseId: String? = null,
+    val note: String? = null,
+)
 
+/** What the trainer planned for one set of the workout's plan day. */
+@Serializable
+data class TargetSetDto(
+    val id: String,
+    val type: String,
+    val repsMin: Int? = null,
+    val repsMax: Int? = null,
+    val weightGrams: Int? = null,
+    val durationSeconds: Int? = null,
+    val distanceMeters: Int? = null,
+    val rpe: Double? = null,
+)
+
+/** One exercise of the workout's plan day, as planned. */
+@Serializable
+data class TargetExerciseDto(
+    val id: String,
+    val exerciseId: String,
+    val exerciseName: String,
+    val sets: List<TargetSetDto>,
+    val note: String? = null,
+)
+
+/**
+ * A client's workout for the trainer: what was logged and, when it followed a plan, what that plan day asked for
+ * ([planned]), so the app can show plan and result side by side. The client may log less or differently.
+ */
 @Serializable
 data class WorkoutLogDto(
     val id: String,
@@ -477,6 +553,10 @@ data class WorkoutLogDto(
     val finishedAt: ApiInstant? = null,
     val sessionId: String? = null,
     val exercises: List<WorkoutExerciseDto>,
+    val note: String? = null,
+    val place: String? = null,
+    val planDayName: String? = null,
+    val planned: List<TargetExerciseDto> = emptyList(),
 )
 
 @Serializable
@@ -494,6 +574,8 @@ data class ConversationDto(
     val clientName: String,
     val lastMessage: MessageDto? = null,
     val unread: Int,
+    /** The client's latest sign of life (a message sent or a thread read); null when there is none. Drives the "active" dot. */
+    val peerActiveAt: ApiInstant? = null,
 )
 
 @Serializable
@@ -520,7 +602,15 @@ data class SendMessageRequest(
 )
 
 @Serializable
-data class ThreadDto(val conversationId: String, val clientId: String, val messages: List<MessageDto>, val lastReadSeq: Long)
+data class ThreadDto(
+    val conversationId: String,
+    val clientId: String,
+    val messages: List<MessageDto>,
+    val lastReadSeq: Long,
+    /** How far the other party has read, and when they last caught up: the "Seen 14:32" receipt. */
+    val peerLastReadSeq: Long = 0,
+    val peerLastReadAt: ApiInstant? = null,
+)
 
 @Serializable
 data class MarkReadRequest(val seq: Long)

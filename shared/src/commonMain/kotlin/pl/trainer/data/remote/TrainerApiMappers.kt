@@ -13,6 +13,14 @@ import com.trainingapp.contract.api.RequestReviewDto
 import com.trainingapp.contract.api.SavePolicyRequest
 import com.trainingapp.contract.api.SessionDto
 import com.trainingapp.contract.api.TrainerDashboardDto
+import com.trainingapp.contract.api.WorkoutLogDto
+import pl.trainer.domain.LoggedExercise
+import pl.trainer.domain.LoggedSet
+import pl.trainer.domain.PendingVideo
+import pl.trainer.domain.PlannedExercise
+import pl.trainer.domain.PlannedSet
+import pl.trainer.domain.SetKind
+import pl.trainer.domain.WorkoutResult
 import com.trainingapp.contract.api.PaymentKind as ApiPaymentKind
 import com.trainingapp.contract.api.RequestKind as ApiRequestKind
 import com.trainingapp.contract.api.SessionStatus as ApiSessionStatus
@@ -85,8 +93,11 @@ fun ClientSummaryDto.toModel(): Client = Client(
     id = id,
     name = name,
     initials = initials,
-    active = status == RelationshipStatus.ACTIVE,
+    active = status == RelationshipStatus.ACTIVE && !archived,
     hasOverduePayment = hasOverduePayment,
+    userId = userId,
+    archived = archived,
+    gyms = gyms,
 )
 
 fun CalendarBlockDto.toModel(): AvailabilityBlock = AvailabilityBlock(id, start, end)
@@ -97,6 +108,42 @@ fun TrainerDashboardDto.toModel(): TrainerDashboard = TrainerDashboard(
     blocks = blocks.map { it.toModel() },
     notes = notes,
     today = serverNow.toLocalDateTime(TimeZone.of("Europe/Warsaw")).date,
+    now = serverNow,
+    sessionComments = sessionComments,
+    pendingVideos = pendingVideos.map { PendingVideo(it.mediaId, it.clientId, it.caption, it.sentAt) },
+)
+
+fun WorkoutLogDto.toModel(): WorkoutResult = WorkoutResult(
+    id = id,
+    name = name,
+    startedAt = startedAt,
+    finishedAt = finishedAt,
+    inProgress = state == "IN_PROGRESS",
+    sessionId = sessionId,
+    note = note?.takeIf { it.isNotBlank() },
+    place = place?.takeIf { it.isNotBlank() },
+    planDayName = planDayName,
+    planned = planned.map { e ->
+        PlannedExercise(
+            id = e.id, exerciseId = e.exerciseId, name = e.exerciseName, note = e.note?.takeIf { it.isNotBlank() },
+            sets = e.sets.map { s ->
+                PlannedSet(s.id, SetKind.of(s.type), s.repsMin, s.repsMax, s.weightGrams, s.durationSeconds, s.distanceMeters, s.rpe)
+            },
+        )
+    },
+    exercises = exercises.map { e ->
+        LoggedExercise(
+            id = e.id, exerciseId = e.exerciseId, name = e.exerciseName, plannedExerciseId = e.plannedExerciseId,
+            note = e.note?.takeIf { it.isNotBlank() },
+            sets = e.sets.map { s ->
+                LoggedSet(
+                    id = s.id, kind = SetKind.of(s.type), weightGrams = s.weightGrams, reps = s.reps, rpe = s.rpe,
+                    durationSeconds = s.durationSeconds, distanceMeters = s.distanceMeters, done = s.completedAt != null,
+                    videoId = s.techniqueMediaId, plannedSetId = s.plannedSetId,
+                )
+            },
+        )
+    },
 )
 
 fun PolicyDto.toModel(): CancellationPolicy = CancellationPolicy(

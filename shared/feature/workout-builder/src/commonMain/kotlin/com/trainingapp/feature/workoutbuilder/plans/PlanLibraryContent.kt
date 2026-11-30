@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Schedule
@@ -58,7 +57,6 @@ import com.trainingapp.feature.workoutbuilder.resources.days_count
 import com.trainingapp.feature.workoutbuilder.resources.exercises_count
 import com.trainingapp.feature.workoutbuilder.resources.plans_badge_draft
 import com.trainingapp.feature.workoutbuilder.resources.plans_badge_unpublished
-import com.trainingapp.feature.workoutbuilder.resources.plans_badge_version
 import com.trainingapp.feature.workoutbuilder.resources.plans_empty_action
 import com.trainingapp.feature.workoutbuilder.resources.plans_empty_message
 import com.trainingapp.feature.workoutbuilder.resources.plans_empty_title
@@ -228,11 +226,9 @@ private fun PlanCard(item: PlanLibraryItem, firstExercise: Exercise?, languageTa
         onClick = onClick,
         leading = { ExerciseImage(firstExercise, size = Sizes.minTouchTarget, shape = CircleShape) },
         badges = {
-            val version = item.latestVersion
             when {
                 item.isNewDraft -> StatusChip(stringResource(Res.string.plans_badge_draft), tone = StatusTone.Warning, icon = Icons.Outlined.EditNote)
                 item.hasUnpublishedChanges -> StatusChip(stringResource(Res.string.plans_badge_unpublished), tone = StatusTone.Warning, icon = Icons.Outlined.EditNote)
-                version != null -> StatusChip(stringResource(Res.string.plans_badge_version, version), tone = StatusTone.Success, icon = Icons.Outlined.CheckCircle)
             }
             item.tags.take(2).forEach { StatusChip(it) }
         },

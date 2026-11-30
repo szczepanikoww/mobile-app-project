@@ -11,7 +11,6 @@
     <string name="plans_row_edited">Edytowano %1$s</string>
     <string name="plans_badge_draft">Szkic</string>
     <string name="plans_badge_unpublished">Niezapisane zmiany</string>
-    <string name="plans_badge_version">Wersja %1$d</string>
     <string name="plans_untitled">Plan bez nazwy</string>
 
     <!-- S2 Plan editor -->
@@ -54,7 +53,7 @@
     <string name="editor_undo">Cofnij</string>
     <string name="editor_note">Wskazówka: %1$s</string>
     <string name="editor_save">Zapisz plan</string>
-    <string name="editor_saved_version">Zapisano wersję %1$d</string>
+    <string name="editor_saved">Plan zapisany</string>
     <string name="editor_assign">Przypisz podopiecznemu</string>
     <string name="editor_invalid">Popraw zaznaczone pola, aby zapisać plan.</string>
     <string name="editor_offline">Nie zapisano – brak połączenia. Szkic jest na tym urządzeniu.</string>
@@ -63,9 +62,9 @@
     <string name="editor_retry">Spróbuj ponownie</string>
     <string name="editor_not_found">Nie znaleziono tego planu.</string>
     <string name="editor_conflict_title">Plan zmienił się w międzyczasie</string>
-    <string name="editor_conflict_message">Na serwerze jest już wersja %1$d tego planu, nowsza niż ta, którą edytujesz. Twoje zmiany są zapisane na tym urządzeniu.</string>
+    <string name="editor_conflict_message">Ten plan został w międzyczasie zmieniony na innym urządzeniu. Twoje zmiany są zapisane na tym telefonie.</string>
     <string name="editor_conflict_save_as_new">Zapisz jako nowy plan</string>
-    <string name="editor_conflict_load_latest">Wczytaj wersję %1$d (odrzuć moje zmiany)</string>
+    <string name="editor_conflict_load_latest">Wczytaj najnowszy plan (odrzuć moje zmiany)</string>
     <string name="editor_menu_duplicate">Duplikuj plan</string>
     <string name="editor_menu_archive">Archiwizuj plan</string>
     <string name="editor_menu_discard">Odrzuć szkic</string>
@@ -96,7 +95,7 @@
     <string name="set_value_time">%1$s, czas</string>
     <string name="set_value_distance">%1$s, dystans w kilometrach</string>
     <string name="set_add">Dodaj serię</string>
-    <string name="set_delete">Usuń serię</string>
+    <string name="set_delete">Usuń serię: %1$s</string>
     <string name="set_options">Opcje serii %1$s</string>
     <string name="set_error">%1$s: %2$s</string>
     <string name="set_error_reps_required">podaj powtórzenia, np. 8 lub 8–10</string>
@@ -115,7 +114,7 @@
 
     <!-- S6 Exercise settings -->
     <string name="settings_title">Ustawienia ćwiczenia</string>
-    <string name="settings_rest">Domyślna przerwa między seriami</string>
+    <string name="settings_rest">Domyślna przerwa między seriami i po ćwiczeniu</string>
     <string name="settings_rest_none">Brak</string>
     <string name="settings_rpe">Planuj RPE</string>
     <string name="settings_rpe_supporting">Dodaje kolumnę RPE do serii tego ćwiczenia.</string>
@@ -291,13 +290,23 @@
     <string name="creator_not_available">Wiadomości, powiadomienia i profil pojawią się w kolejnych wersjach aplikacji.</string>
     <string name="creator_tags_invalid">Sprawdź tagi planu: najwyżej 5, każdy do 24 znaków.</string>
     <string name="set_column_weight">Ciężar</string>
-    <string name="set_column_rest">Przerwa</string>
     <string name="set_suffix_kg">kg</string>
     <string name="set_suffix_reps">powt.</string>
-    <string name="set_suffix_seconds">s</string>
     <string name="set_suffix_km">km</string>
-    <string name="set_value_rest">%1$s, przerwa w sekundach</string>
-    <string name="set_error_rest">przerwa od 0 do 3600 s</string>
+    <string name="set_error_rest">przerwa od 0:00 do 60:00</string>
+    <string name="rest_block">Przerwa %1$s</string>
+    <string name="rest_block_description">Przerwa po serii %1$s: %2$s</string>
+    <string name="rest_block_default_description">Przerwa po serii %1$s: %2$s, domyślna</string>
+    <string name="rest_block_edit">Zmień przerwę</string>
+    <string name="rest_sheet_title">Przerwa między seriami</string>
+    <string name="rest_sheet_minutes">Minuty</string>
+    <string name="rest_sheet_seconds">Sekundy</string>
+    <string name="rest_sheet_default">Domyślna (%1$s)</string>
+    <string name="rest_sheet_error_seconds">Od 0 do 59</string>
+    <string name="rest_sheet_error_range">Przerwa może trwać najwyżej %1$s</string>
+    <string name="rest_sheet_error_number">Wpisz liczbę</string>
+    <string name="editor_rpe_add">Dodaj RPE</string>
+    <string name="editor_rpe_remove">Usuń RPE</string>
     <string name="settings_accessory">Ćwiczenie akcesoryjne</string>
     <string name="settings_accessory_supporting">Oznacza ćwiczenie etykietą „Akcesoryjne”.</string>
     <plurals name="positions_count">
@@ -335,12 +344,25 @@
     <string name="video_state_queued">Czeka na połączenie · zapisano na telefonie</string>
     <string name="video_state_uploading">Wysyłanie wideo · %1$s</string>
     <string name="video_state_processing">Przetwarzanie wideo…</string>
-    <string name="video_state_ready">Wideo gotowe</string>
     <string name="video_state_failed">Nie udało się wysłać wideo.</string>
     <string name="video_retry">Ponów wysyłanie</string>
     <string name="video_error_too_long">Wideo jest dłuższe niż 60 sekund. Skróć je i spróbuj ponownie.</string>
     <string name="video_error_too_large">Plik wideo jest większy niż 100 MB.</string>
     <string name="video_error_unreadable">Nie udało się odczytać tego pliku wideo.</string>
     <string name="video_play">Odtwórz wideo wzorcowe</string>
+    <!-- Nagranie techniki podopiecznego (czat, ocena techniki) -->
+    <string name="video_technique_title">Nagranie techniki</string>
+    <string name="video_technique_play">Odtwórz nagranie techniki</string>
     <string name="video_desktop_playback">Odtwarzanie wideo działa w aplikacji na Androida.</string>
+    <string name="trainer_note_title">Od trenera</string>
+    <string name="trainer_note_label">Twoja notatka do tego ćwiczenia</string>
+    <string name="trainer_note_empty">Dodaj własne wskazówki do tego ćwiczenia. Widzisz je tylko Ty.</string>
+    <string name="trainer_note_add">Dodaj notatkę</string>
+    <string name="trainer_note_edit">Edytuj notatkę</string>
+    <string name="trainer_note_save">Zapisz</string>
+    <string name="trainer_note_cancel">Anuluj</string>
+    <string name="trainer_video_add">Dodaj swoje wideo</string>
+    <string name="trainer_video_replace">Zmień wideo</string>
+    <string name="trainer_video_remove">Usuń wideo</string>
+    <string name="trainer_note_failed">Nie udało się zapisać. Sprawdź połączenie i spróbuj ponownie.</string>
 </resources>

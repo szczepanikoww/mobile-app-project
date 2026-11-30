@@ -26,7 +26,7 @@
     <string name="choose_date">Choose a date</string>
     <string name="choose">Choose</string>
     <string name="cancel">Cancel</string>
-    <string name="sessions_count">%1$d sessions</string>
+    <string name="sessions_count">Sessions: %1$d</string>
     <string name="requests_count">%1$d awaiting a decision</string>
     <string name="day_plan">Day agenda</string>
     <string name="week_plan">Week agenda</string>
@@ -210,4 +210,8 @@
     <string name="waive_fee_hint">The client will not be charged for this change.</string>
     <string name="waive_reason">Reason (optional)</string>
     <string name="propose_other_time">Propose another time</string>
+    <string name="profile_change_photo">Change photo</string>
+    <string name="profile_photo_uploading">Uploading your photo…</string>
+    <string name="profile_photo_saved">Profile photo updated</string>
+    <string name="profile_photo_failed">Couldn’t upload the photo. Check your connection and try again.</string>
 </resources>
