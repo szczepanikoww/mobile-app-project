@@ -11,7 +11,6 @@
     <string name="plans_row_edited">Edytowano %1$s</string>
     <string name="plans_badge_draft">Szkic</string>
     <string name="plans_badge_unpublished">Niezapisane zmiany</string>
-    <string name="plans_badge_version">Wersja %1$d</string>
     <string name="plans_untitled">Plan bez nazwy</string>
 
     <!-- S2 Plan editor -->
@@ -54,7 +53,7 @@
     <string name="editor_undo">Cofnij</string>
     <string name="editor_note">Wskazówka: %1$s</string>
     <string name="editor_save">Zapisz plan</string>
-    <string name="editor_saved_version">Zapisano wersję %1$d</string>
+    <string name="editor_saved">Plan zapisany</string>
     <string name="editor_assign">Przypisz podopiecznemu</string>
     <string name="editor_invalid">Popraw zaznaczone pola, aby zapisać plan.</string>
     <string name="editor_offline">Nie zapisano – brak połączenia. Szkic jest na tym urządzeniu.</string>
@@ -63,9 +62,9 @@
     <string name="editor_retry">Spróbuj ponownie</string>
     <string name="editor_not_found">Nie znaleziono tego planu.</string>
     <string name="editor_conflict_title">Plan zmienił się w międzyczasie</string>
-    <string name="editor_conflict_message">Na serwerze jest już wersja %1$d tego planu, nowsza niż ta, którą edytujesz. Twoje zmiany są zapisane na tym urządzeniu.</string>
+    <string name="editor_conflict_message">Ten plan został w międzyczasie zmieniony na innym urządzeniu. Twoje zmiany są zapisane na tym telefonie.</string>
     <string name="editor_conflict_save_as_new">Zapisz jako nowy plan</string>
-    <string name="editor_conflict_load_latest">Wczytaj wersję %1$d (odrzuć moje zmiany)</string>
+    <string name="editor_conflict_load_latest">Wczytaj najnowszy plan (odrzuć moje zmiany)</string>
     <string name="editor_menu_duplicate">Duplikuj plan</string>
     <string name="editor_menu_archive">Archiwizuj plan</string>
     <string name="editor_menu_discard">Odrzuć szkic</string>

@@ -156,7 +156,7 @@ import com.trainingapp.feature.workoutbuilder.resources.editor_not_found
 import com.trainingapp.feature.workoutbuilder.resources.editor_offline
 import com.trainingapp.feature.workoutbuilder.resources.editor_removed
 import com.trainingapp.feature.workoutbuilder.resources.editor_retry
-import com.trainingapp.feature.workoutbuilder.resources.editor_saved_version
+import com.trainingapp.feature.workoutbuilder.resources.editor_saved
 import com.trainingapp.feature.workoutbuilder.resources.editor_sync_failed
 import com.trainingapp.feature.workoutbuilder.resources.editor_undo
 import com.trainingapp.feature.workoutbuilder.resources.positions_count
@@ -192,7 +192,7 @@ fun PlanEditorScreen(
         viewModel.effects.collect { effect ->
             when (effect) {
                 is PlanEditorEffect.Published ->
-                    snackbar.showSnackbar(getString(Res.string.editor_saved_version, effect.versionNumber), duration = SnackbarDuration.Short)
+                    snackbar.showSnackbar(getString(Res.string.editor_saved), duration = SnackbarDuration.Short)
                 is PlanEditorEffect.Assign -> currentOnAssign(effect.templateId, effect.versionNumber)
                 is PlanEditorEffect.ExerciseRemoved -> {
                     val result = snackbar.showSnackbar(
@@ -358,8 +358,8 @@ fun PlanEditorContent(
                             onDismiss = { showTags = false },
                         )
                     }
-                    state.conflictLatestVersion?.let { latest ->
-                        ConflictDialog(latest, onSaveAsNew = onSaveAsNew, onLoadLatest = onLoadLatest, onDismiss = onDismissConflict)
+                    if (state.conflictLatestVersion != null) {
+                        ConflictDialog(onSaveAsNew = onSaveAsNew, onLoadLatest = onLoadLatest, onDismiss = onDismissConflict)
                     }
                 }
             }
@@ -674,15 +674,15 @@ internal fun dropIndex(from: Int, offset: Float, ids: List<String>, heights: Map
 
 /** A stale base version: the draft is kept, and the trainer chooses what happens next. */
 @Composable
-private fun ConflictDialog(latestVersion: Int, onSaveAsNew: () -> Unit, onLoadLatest: () -> Unit, onDismiss: () -> Unit) {
+private fun ConflictDialog(onSaveAsNew: () -> Unit, onLoadLatest: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.editor_conflict_title)) },
-        text = { Text(stringResource(Res.string.editor_conflict_message, latestVersion), style = AppTheme.type.body) },
+        text = { Text(stringResource(Res.string.editor_conflict_message), style = AppTheme.type.body) },
         confirmButton = {
             Column(horizontalAlignment = Alignment.End) {
                 AppTextButton(stringResource(Res.string.editor_conflict_save_as_new), onClick = onSaveAsNew)
-                AppTextButton(stringResource(Res.string.editor_conflict_load_latest, latestVersion), onClick = onLoadLatest, destructive = true)
+                AppTextButton(stringResource(Res.string.editor_conflict_load_latest), onClick = onLoadLatest, destructive = true)
                 AppTextButton(stringResource(DsRes.string.ds_cancel), onClick = onDismiss)
             }
         },
