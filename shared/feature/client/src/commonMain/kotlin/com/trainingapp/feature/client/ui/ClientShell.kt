@@ -350,7 +350,6 @@ fun ClientShell(
                 onShowPolicy = { schedule.showPolicy(it) },
                 onSend = schedule::sendBooking,
                 onDismiss = schedule::closeBooking,
-                onPayNow = schedule::bookingPayNow,
             ),
         )
     }

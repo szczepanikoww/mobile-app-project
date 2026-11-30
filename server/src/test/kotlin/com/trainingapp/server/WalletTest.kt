@@ -1,5 +1,6 @@
 package com.trainingapp.server
 
+import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import com.trainingapp.contract.api.IDEMPOTENCY_KEY_HEADER
 import com.trainingapp.contract.api.MoneyDto
 import com.trainingapp.contract.schedule.CancelRequestDto
@@ -35,13 +36,17 @@ class WalletTest : ApiTest() {
 
     /** Books, confirms and late-cancels a session (50% fee): returns the fee charge's id. */
     private suspend fun HttpClient.lateCancel(kind: PaymentKindDto? = null, hours: Int = 20): String {
-        val session = book("client-w", trainer, slotIn(hours), kind = kind).body<SessionDto>()
+        val session = book("client-w", trainer, slotIn(hours), kind = kind.takeIf { it != PaymentKindDto.CASH }).body<SessionDto>()
+        if (kind == PaymentKindDto.CASH) markCash(session.id)
         val confirmed = services.scheduling.confirm(trainer.id, Uuid.parse(session.id))
         val quote = post("/v1/client/sessions/${session.id}/cancellation-quotes") { auth("client-w"); json(); setBody(RevisionDto(confirmed.revision)) }
             .body<CancellationQuoteDto>()
         post("/v1/client/sessions/${session.id}/cancel") { auth("client-w"); json(); setBody(CancelRequestDto(confirmed.revision, quote.quoteId, Ids.v7().toString())) }
         return get("/v1/client/wallet") { auth("client-w") }.body<WalletDto>().charges.first { it.sessionId == session.id }.id
     }
+
+    /** Clients book online only; a cash session is one the trainer arranged, so tests switch the booked one. */
+    private fun markCash(sessionId: String) = db.txBlocking { TransactionManager.current().exec("UPDATE scheduling.session SET payment_kind = 'CASH' WHERE id = '$sessionId'") }
 
     private suspend fun HttpClient.pay(chargeId: String, key: Uuid) = post("/v1/client/charges/$chargeId/payments") {
         auth("client-w"); json(); header(IDEMPOTENCY_KEY_HEADER, key.toString()); setBody(PayRequestDto(PaymentMethodDto.TEST_MODE))
@@ -99,7 +104,8 @@ class WalletTest : ApiTest() {
     @Test
     fun `the cash example - one 180 zl payment settles a 60 zl fee and a 120 zl session and clears the overdue flag`() = api { http ->
         http.lateCancel(kind = PaymentKindDto.CASH)
-        val session = http.book("client-w", trainer, slotIn(30), kind = PaymentKindDto.CASH).body<SessionDto>()
+        val session = http.book("client-w", trainer, slotIn(30)).body<SessionDto>()
+        markCash(session.id)
         services.scheduling.confirm(trainer.id, Uuid.parse(session.id))
         services.scheduling.checkIn(trainer.id, Uuid.parse(session.id))
         val relationshipId = db.txBlocking { with(services.identity) { openRelationship(trainer.id, clientId) }!!.id }

@@ -337,7 +337,6 @@ class ClientScheduleViewModel(
 
     fun bookingPolicyAccepted(accepted: Boolean) = mutableState.update { it.copy(booking = it.booking?.copy(policyAccepted = accepted)) }
 
-    fun bookingPayNow(payNow: Boolean) = mutableState.update { it.copy(booking = it.booking?.copy(payNow = payNow)) }
 
     fun consumePrepayment() = mutableState.update { it.copy(prepayment = null) }
 
@@ -371,7 +370,8 @@ class ClientScheduleViewModel(
                 loadBookingOptions(options.trainer.id)
             }
         }) {
-            val kind = if (sheet.payNow) PaymentKind.Online else PaymentKind.Cash
+            // Paid online at booking; a free package credit is used by the server when there is one (null kind).
+            val kind = if (sheet.payNow) PaymentKind.Online else null
             val created = repository.requestBooking(
                 BookingRequest(options.trainer.id, slot.start, slot.end, place, options.policy.versionId, paymentKind = kind, payNow = sheet.payNow),
             )

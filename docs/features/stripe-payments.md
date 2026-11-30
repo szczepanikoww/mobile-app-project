@@ -8,7 +8,7 @@ Scope: prepaid single sessions (decision P1 below), cash at the session, wallet 
 
 Recorded 2026-11-17 at the product owner's request. It replaces R10 for online sessions booked with "pay now". Cash sessions still create their charge at check-in, as R10 says.
 
-- The booking sheet offers **Pay now online** (the default) or **Cash at the session**. Packages are not offered.
+- The booking sheet offers **Pay now online** only. *Updated 2026-11-30 (trainer redesign decision): the "Cash at the session" option was removed; the server refuses a client booking with `paymentKind = CASH`. Cash remains only for sessions a trainer adds.* Packages are not offered.
 - "Pay now" creates the request and its `SESSION` charge together (`BookingRequestDto.payNow`). The request stays hidden from the trainer (`scheduling.session.awaiting_payment`) until the Stripe webhook confirms the payment. Only then is `session.requested` sent to the trainer, who cannot accept an unpaid request.
 - **Not paid.** If the client closes Stripe's sheet, the request is withdrawn right away. If the payment window (30 min) passes without payment, the request expires. In both cases nothing is owed. A payment still being processed (BLIK) keeps the request open.
 - **Outcomes** (`billing/Prepaid.kt`, called from the client flow and from the trainer API):

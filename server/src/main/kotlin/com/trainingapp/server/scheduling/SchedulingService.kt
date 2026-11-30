@@ -201,7 +201,8 @@ class SchedulingService(
         val (price, _) = bookingPrice(trainerId, relationship.id)
         val paymentKind = when (request.paymentKind) {
             PaymentKindDto.PACKAGE -> if (with(billing) { hasFreeCredit(relationship.id) }) "PACKAGE" else throw invalid("paymentKind")
-            PaymentKindDto.CASH -> "CASH"
+            // Sessions are paid online when booked (decision 2026-11-30); cash is only for sessions a trainer adds.
+            PaymentKindDto.CASH -> throw invalid("paymentKind")
             PaymentKindDto.ONLINE -> "ONLINE"
             null -> if (with(billing) { hasFreeCredit(relationship.id) }) "PACKAGE" else "ONLINE"
         }

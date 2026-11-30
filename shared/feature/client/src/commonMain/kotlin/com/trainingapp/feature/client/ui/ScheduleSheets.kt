@@ -18,9 +18,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Text
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -119,7 +116,6 @@ data class BookingSheetActions(
     val onShowPolicy: (CancellationPolicy) -> Unit,
     val onSend: () -> Unit,
     val onDismiss: () -> Unit,
-    val onPayNow: (Boolean) -> Unit = {},
 )
 
 /**
@@ -200,21 +196,8 @@ fun BookingRequestSheet(
                     Text(stringResource(Res.string.accept_policy, options.trainer.name), style = AppTheme.type.body, color = AppTheme.colors.text, modifier = Modifier.weight(1f))
                 }
                 AppTextButton(stringResource(Res.string.show_policy), onClick = { actions.onShowPolicy(options.policy) })
+                // Every session is paid online when it is booked (decision 2026-11-30): no cash option.
                 Text(stringResource(Res.string.booking_payment_heading), style = AppTheme.type.label, color = AppTheme.colors.textSecondary)
-                Column(Modifier.selectableGroup()) {
-                    listOf(true to Res.string.booking_pay_now, false to Res.string.booking_pay_cash).forEach { (payNow, label) ->
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .heightIn(min = Sizes.minTouchTarget)
-                                .selectable(selected = state.payNow == payNow, role = Role.RadioButton, onClick = { actions.onPayNow(payNow) }),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.s),
-                        ) {
-                            RadioButton(selected = state.payNow == payNow, onClick = null)
-                            Text(stringResource(label), style = AppTheme.type.body, color = AppTheme.colors.text)
-                        }
-                    }
-                }
                 if (offline) InlineMessage(stringResource(Res.string.offline_action), tone = MessageTone.Offline)
                 state.failure?.let { InlineMessage(failureMessage(it), tone = MessageTone.Error) }
                 Text(

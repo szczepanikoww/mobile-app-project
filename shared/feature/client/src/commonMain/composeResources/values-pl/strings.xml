@@ -225,7 +225,6 @@
     <string name="awaiting_payment_info">Prośba trafi do trenera, gdy płatność zostanie potwierdzona. Nieopłacona prośba wygaśnie po 30 minutach.</string>
     <string name="booking_payment_heading">Płatność</string>
     <string name="booking_pay_now">Zapłać teraz online</string>
-    <string name="booking_pay_cash">Gotówką na miejscu</string>
     <string name="booking_pay_now_info">Karta, BLIK lub Przelewy24. Prośba trafi do trenera po zapłacie. Jeśli jej nie przyjmie, pieniądze wrócą do Ciebie.</string>
     <string name="continue_to_payment">Dalej: zapłać %1$s</string>
     <string name="payment_title_booking">Zapłać za sesję</string>

@@ -225,7 +225,6 @@
     <string name="awaiting_payment_info">The trainer gets the request once the payment is confirmed. An unpaid request expires after 30 minutes.</string>
     <string name="booking_payment_heading">Payment</string>
     <string name="booking_pay_now">Pay now online</string>
-    <string name="booking_pay_cash">Cash at the session</string>
     <string name="booking_pay_now_info">Card, BLIK or Przelewy24. The trainer gets the request once it is paid. If it is not accepted, you get your money back.</string>
     <string name="continue_to_payment">Continue: pay %1$s</string>
     <string name="payment_title_booking">Pay for the session</string>
