@@ -196,11 +196,17 @@ fun BookingRequestSheet(
                     Text(stringResource(Res.string.accept_policy, options.trainer.name), style = AppTheme.type.body, color = AppTheme.colors.text, modifier = Modifier.weight(1f))
                 }
                 AppTextButton(stringResource(Res.string.show_policy), onClick = { actions.onShowPolicy(options.policy) })
+                // Every session is paid online when it is booked (decision 2026-11-30): no cash option.
+                Text(stringResource(Res.string.booking_payment_heading), style = AppTheme.type.label, color = AppTheme.colors.textSecondary)
                 if (offline) InlineMessage(stringResource(Res.string.offline_action), tone = MessageTone.Offline)
                 state.failure?.let { InlineMessage(failureMessage(it), tone = MessageTone.Error) }
-                Text(stringResource(Res.string.request_not_booking), style = AppTheme.type.compactBody, color = AppTheme.colors.textSecondary)
+                Text(
+                    stringResource(if (state.payNow) Res.string.booking_pay_now_info else Res.string.request_not_booking),
+                    style = AppTheme.type.compactBody,
+                    color = AppTheme.colors.textSecondary,
+                )
                 PrimaryButton(
-                    stringResource(Res.string.send_request),
+                    if (state.payNow) stringResource(Res.string.continue_to_payment, money(options.price)) else stringResource(Res.string.send_request),
                     onClick = actions.onSend,
                     modifier = Modifier.fillMaxWidth(),
                     enabled = state.canSend,
@@ -339,7 +345,20 @@ fun CancellationSheet(state: CancellationSheetState, submitting: Boolean, action
                     fee.late && !fee.free -> InlineMessage(stringResource(Res.string.quote_late, "${fee.policyPercent}%", money(fee.amount)), tone = MessageTone.Warning)
                     else -> InlineMessage(stringResource(Res.string.quote_free), tone = MessageTone.Success)
                 }
-                if (!fee.free) {
+                val prepaid = session.session.payment?.prepaid == true
+                val price = session.session.price
+                if (prepaid && price != null) {
+                    val back = com.trainingapp.contract.money.Money((price.minor - (if (fee.free) 0 else fee.amount.minor)).coerceAtLeast(0), price.currency)
+                    Text(
+                        when {
+                            fee.free || fee.amount.minor == 0L -> stringResource(Res.string.settle_prepaid_full, money(price))
+                            back.minor > 0 -> stringResource(Res.string.settle_prepaid_partial, money(fee.amount), money(back))
+                            else -> stringResource(Res.string.settle_prepaid_none, money(fee.amount))
+                        },
+                        style = AppTheme.type.body,
+                        color = AppTheme.colors.text,
+                    )
+                } else if (!fee.free) {
                     Text(
                         when (quote.chargeKind) {
                             ChargeKind.Online -> stringResource(Res.string.settle_online, money(fee.amount))

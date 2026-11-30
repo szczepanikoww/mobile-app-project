@@ -60,6 +60,8 @@ object Sessions : Table("scheduling.session") {
     val closedAt = tstz("closed_at").nullable()
     /** The trainer's private comment on the session; never sent to the client. */
     val trainerComment = text("trainer_comment").nullable()
+    /** A prepaid online request the trainer does not see until the payment is confirmed (V12). */
+    val awaitingPayment = bool("awaiting_payment").default(false)
     override val primaryKey = PrimaryKey(id)
 }
 

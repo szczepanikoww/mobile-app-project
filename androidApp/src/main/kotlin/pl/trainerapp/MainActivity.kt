@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +20,7 @@ import com.trainingapp.app.App
 import com.trainingapp.feature.workoutlogging.rest.AndroidRestTimerNotifier
 import pl.trainer.domain.ClientSession
 import java.util.Locale
+import pl.trainer.ui.LocalProviderPaymentSheet
 
 class MainActivity : ComponentActivity() {
     /** Incremented when the rest-timer notification is tapped; the app then opens the live workout. */
@@ -36,6 +38,8 @@ class MainActivity : ComponentActivity() {
         val configuration = android.content.res.Configuration(newBase.resources.configuration).apply { setLocale(UiLocale) }
         super.attachBaseContext(newBase.createConfigurationContext(configuration))
     }
+    /** Stripe's PaymentSheet for wallet payments; created before the activity starts, as Stripe requires. */
+    private lateinit var paymentSheet: StripePaymentSheetHost
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,14 +50,17 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         if (savedInstanceState == null) handleIntent(intent)
+        paymentSheet = StripePaymentSheetHost(this)
         // The whole UI lives in :shared and :shared:app, so Android and desktop render the same shells.
         setContent {
-            App(
-                openLiveWorkoutRequest = openWorkoutRequests,
-                addToCalendar = ::addToCalendar,
-                inviteCode = inviteCode,
-                onInviteCodeConsumed = { inviteCode = null },
-            )
+            CompositionLocalProvider(LocalProviderPaymentSheet provides paymentSheet) {
+                App(
+                    openLiveWorkoutRequest = openWorkoutRequests,
+                    addToCalendar = ::addToCalendar,
+                    inviteCode = inviteCode,
+                    onInviteCodeConsumed = { inviteCode = null },
+                )
+            }
         }
     }
 

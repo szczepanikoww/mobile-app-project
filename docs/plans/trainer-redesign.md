@@ -155,7 +155,7 @@ Known gaps:
 - A plan written out for one session ("FBW · Client · 1 Dec") is listed in Moje plany beside the templates.
 - Free gaps in the day view are only shown between two entries, not against the working hours.
 - UI language is mixed under the English locale: tab labels, plan section and profile are Polish-only resources.
-- Migrations V4 differ between this branch (`V4__profile_photo`) and `feature/stripe-payments` (`V4__prepaid_sessions`); renumber one before merging. A database already migrated by the other branch needs a fresh database (locally: `trainer_redesign`).
+- Resolved 2026-11-30: `feature/stripe-payments` merged on top of the redesign with its migration renumbered to `V12__prepaid_sessions`. A database migrated by the old Stripe branch (its `V4`) needs a fresh database.
 
 ### Device check (2026-11-30, emulator, local server)
 

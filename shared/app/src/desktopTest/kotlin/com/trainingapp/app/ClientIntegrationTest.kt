@@ -218,7 +218,9 @@ class ClientIntegrationTest {
         clickOnUi(onAllNodesWithText("Michał Kowalczyk").onLast())
         waitForText("Wybierz dzień")
         waitForText("Akceptuję zasady odwołań", substring = true)
-        onNodeWithText("Wyślij prośbę").assertIsNotEnabled()
+        // Every session is paid online when booked: no cash option, and nothing is sent before the policy is accepted.
+        onNodeWithText("Dalej: zapłać", substring = true).assertIsNotEnabled()
+        onAllNodesWithText("Gotówką na miejscu").assertCountEquals(0)
         capture("client-booking-sheet-pl")
     }
 

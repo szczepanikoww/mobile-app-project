@@ -21,6 +21,8 @@ data class TrainerRef(val id: String, val name: String, val initials: String)
 enum class ClientSessionState {
     /** A booking request the trainer has not answered ("Czeka na trenera"). */
     AwaitingTrainer,
+    /** Paid when booked, payment not confirmed yet: not sent to the trainer ("Czeka na płatność"). */
+    AwaitingPayment,
     Confirmed,
     /** The trainer proposed another time; the original time is still the confirmed one ("Propozycja zmiany"). */
     ProposalFromTrainer,
@@ -37,7 +39,7 @@ fun Session.clientState(): ClientSessionState = when {
     proposal?.author == ProposalAuthor.Trainer && status == SessionStatus.Confirmed -> ClientSessionState.ProposalFromTrainer
     proposal?.author == ProposalAuthor.Client && status == SessionStatus.Confirmed -> ClientSessionState.RescheduleRequested
     else -> when (status) {
-        SessionStatus.Requested -> ClientSessionState.AwaitingTrainer
+        SessionStatus.Requested -> if (payment?.awaitingPayment == true) ClientSessionState.AwaitingPayment else ClientSessionState.AwaitingTrainer
         SessionStatus.Confirmed -> ClientSessionState.Confirmed
         SessionStatus.Completed -> ClientSessionState.Completed
         SessionStatus.Rejected -> ClientSessionState.Rejected
@@ -57,7 +59,9 @@ data class ClientSession(val session: Session, val trainer: TrainerRef) {
     val agendaStart: Instant get() = session.proposal?.start ?: session.start
     val canCancel: Boolean get() = session.status == SessionStatus.Confirmed
     val canReschedule: Boolean get() = session.status == SessionStatus.Confirmed && session.proposal == null
-    val canWithdraw: Boolean get() = state == ClientSessionState.AwaitingTrainer || state == ClientSessionState.RescheduleRequested
+    val canWithdraw: Boolean
+        get() = state == ClientSessionState.AwaitingTrainer || state == ClientSessionState.AwaitingPayment ||
+            state == ClientSessionState.RescheduleRequested
 }
 
 data class ClientSchedule(
@@ -86,6 +90,10 @@ data class BookingRequest(
     val place: String,
     /** Must be the trainer's current version: the server refuses an outdated consent with [Failure.Conflict]. */
     val acceptedPolicyVersionId: String,
+    /** Null: the server's default. */
+    val paymentKind: PaymentKind? = null,
+    /** With [PaymentKind.Online]: paid now; the request reaches the trainer when the payment is confirmed (P1). */
+    val payNow: Boolean = false,
 )
 
 data class RescheduleRequest(val sessionId: String, val revision: Int, val start: Instant, val end: Instant)
@@ -198,6 +206,10 @@ data class Payment(
     val method: PaymentMethod,
     val state: PaymentState,
     val at: Instant,
+    /** Returned to the client, confirmed by the provider. */
+    val refunded: Money? = null,
+    /** A refund the provider has not confirmed yet. */
+    val refundPending: Money? = null,
 )
 
 data class Wallet(
@@ -205,9 +217,34 @@ data class Wallet(
     val charges: List<Charge>,
     val payments: List<Payment>,
     val serverNow: Instant,
+    /** The methods the server's payment provider accepts; the payment sheet offers only these. */
+    val paymentMethods: List<PaymentMethod> = PaymentMethod.payableInApp,
 ) {
     /** Charges still to pay, including those whose payment is pending confirmation. */
     val outstanding: List<Charge> get() = charges.filter { it.state != ChargeState.Settled }
+}
+
+/**
+ * What the provider's own payment sheet needs to confirm a started payment (Stripe's PaymentSheet). The client secret
+ * is a one-payment credential: keep it in memory only, never log or store it.
+ */
+data class ProviderCheckout(val paymentId: String, val clientSecret: String, val publishableKey: String) {
+    override fun toString() = "ProviderCheckout(paymentId=$paymentId)"
+}
+
+/** A started payment: always pending; [checkout] is set when the client still confirms it in the provider's sheet. */
+data class PaymentStart(val payment: Payment, val checkout: ProviderCheckout? = null)
+
+/** How the provider's sheet ended, from the app's side. Only the server's confirmation makes a payment paid. */
+sealed interface CheckoutResult {
+    /** The client confirmed; the payment stays pending until the server has the provider's confirmation. */
+    data object Completed : CheckoutResult
+
+    /** Closed without paying. */
+    data object Canceled : CheckoutResult
+
+    /** The sheet could not take the payment (e.g. it could not load); [message] is the provider's, for logs only. */
+    data class Failed(val message: String?) : CheckoutResult
 }
 
 interface WalletRepository {
@@ -219,6 +256,16 @@ interface WalletRepository {
      * server receives the provider's confirmation. The same [idempotencyKey] never pays twice.
      */
     suspend fun pay(chargeId: String, method: PaymentMethod, idempotencyKey: String): Payment
+
+    /** Like [pay], with what the provider's sheet needs when the payment is confirmed there (Stripe). */
+    suspend fun startPayment(chargeId: String, method: PaymentMethod, idempotencyKey: String): PaymentStart =
+        PaymentStart(pay(chargeId, method, idempotencyKey))
+
+    /**
+     * The provider's sheet was closed without paying: the server cancels the payment so the charge can be paid again.
+     * Answers the payment's state afterwards (still pending when the provider is already processing it).
+     */
+    suspend fun cancelPayment(paymentId: String): Payment? = null
 }
 
 /* Cancellation policy versions (trainer) */
