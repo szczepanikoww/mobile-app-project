@@ -51,7 +51,6 @@ import com.trainingapp.feature.workoutbuilder.resources.video_retry
 import com.trainingapp.feature.workoutbuilder.resources.video_state_failed
 import com.trainingapp.feature.workoutbuilder.resources.video_state_processing
 import com.trainingapp.feature.workoutbuilder.resources.video_state_queued
-import com.trainingapp.feature.workoutbuilder.resources.video_state_ready
 import com.trainingapp.feature.workoutbuilder.resources.video_state_uploading
 import com.trainingapp.feature.workoutbuilder.resources.video_title
 import com.trainingapp.feature.workoutbuilder.resources.video_technique_play
@@ -163,7 +162,8 @@ private fun VideoStatus(asset: MediaAsset?, onRetry: (() -> Unit)?) {
             Text(stringResource(Res.string.video_state_processing), style = AppTheme.type.compactBody, color = colors.textSecondary)
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(CircleShape), color = colors.brandStrong, trackColor = colors.softAccent)
         }
-        MediaState.READY -> StatusChip(stringResource(Res.string.video_state_ready), tone = StatusTone.Success)
+        // A ready video needs no label: its play button says so.
+        MediaState.READY -> Unit
         MediaState.FAILED -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = colors.onErrorContainer, modifier = Modifier.size(18.dp))
             Text(

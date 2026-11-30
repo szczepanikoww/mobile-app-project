@@ -344,7 +344,6 @@
     <string name="video_state_queued">Czeka na połączenie · zapisano na telefonie</string>
     <string name="video_state_uploading">Wysyłanie wideo · %1$s</string>
     <string name="video_state_processing">Przetwarzanie wideo…</string>
-    <string name="video_state_ready">Wideo gotowe</string>
     <string name="video_state_failed">Nie udało się wysłać wideo.</string>
     <string name="video_retry">Ponów wysyłanie</string>
     <string name="video_error_too_long">Wideo jest dłuższe niż 60 sekund. Skróć je i spróbuj ponownie.</string>
