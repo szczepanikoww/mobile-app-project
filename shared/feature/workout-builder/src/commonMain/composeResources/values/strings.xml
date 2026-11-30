@@ -351,6 +351,9 @@
     <string name="video_error_too_large">Plik wideo jest większy niż 100 MB.</string>
     <string name="video_error_unreadable">Nie udało się odczytać tego pliku wideo.</string>
     <string name="video_play">Odtwórz wideo wzorcowe</string>
+    <!-- Nagranie techniki podopiecznego (czat, ocena techniki) -->
+    <string name="video_technique_title">Nagranie techniki</string>
+    <string name="video_technique_play">Odtwórz nagranie techniki</string>
     <string name="video_desktop_playback">Odtwarzanie wideo działa w aplikacji na Androida.</string>
     <string name="trainer_note_title">Od trenera</string>
     <string name="trainer_note_label">Twoja notatka do tego ćwiczenia</string>

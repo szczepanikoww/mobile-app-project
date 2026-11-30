@@ -54,9 +54,9 @@ data class WorkoutNavigationActions(
     val onOpenDraft: (draftId: String) -> Unit = {},
 )
 
-/** The technique video in A5: the media card from the workout builder, playable only when READY. */
+/** The technique video in A5: the workout builder's media card labelled as a technique recording, playable only when READY. */
 internal val AppTechniqueVideoCard: TechniqueVideoCard = { asset, durationMs, onRetry ->
-    DemoVideoCard(thumbnailPath = asset?.thumbnailPath, durationMs = durationMs, asset = asset, onRetry = onRetry)
+    DemoVideoCard(thumbnailPath = asset?.thumbnailPath, durationMs = durationMs, asset = asset, onRetry = onRetry, technique = true)
 }
 
 /**
