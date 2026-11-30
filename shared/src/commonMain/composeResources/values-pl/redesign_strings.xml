@@ -75,7 +75,7 @@
     <string name="invite_message">Dołącz do moich podopiecznych w aplikacji treningowej:</string>
 
     <string name="profile_gyms_title">Moje siłownie</string>
-    <string name="profile_gyms_hint">Podpowiadamy je jako miejsce nowej sesji.</string>
+    <string name="profile_gyms_hint">Siłownie, w których prowadzisz treningi.</string>
     <string name="profile_gyms_none">Nie wybrano jeszcze siłowni.</string>
     <string name="profile_gyms_choose">Wybierz siłownie</string>
     <string name="profile_gyms_save">Zapisz</string>
@@ -90,4 +90,5 @@
     <string name="attendance_change_to_no_show">Sesja zostanie oznaczona jako nieobecność. Rozliczenia się nie zmienią.</string>
     <string name="attendance_change_button_present">Zmień na: odbyła się</string>
     <string name="attendance_change_button_no_show">Zmień na: nieobecność</string>
+    <string name="client_information_not_shared">Podopieczny nie udostępnił Ci jeszcze tych informacji.</string>
 </resources>

@@ -136,8 +136,6 @@ fun TrainerShell(
         TrainerShellLinks(onOpenChats = { push(TrainerRoute.Chats) }, onOpenChat = { push(TrainerRoute.Chat(it)) }, onOpenProfile = { push(TrainerRoute.Profile) })
     }
 
-    PlatformBackHandler(enabled = route != null, onBack = pop)
-
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -173,6 +171,9 @@ fun TrainerShell(
 
         // Full-screen views sit above the tabs, which stay composed underneath so their scroll position survives.
         if (route != null) {
+            // Composed only while a full-screen view is open, so it is registered after the tabs' own back handlers
+            // (e.g. an open client card underneath) and closes this view first.
+            PlatformBackHandler(enabled = true, onBack = pop)
             Box(
                 modifier = Modifier
                     .fillMaxSize()

@@ -265,6 +265,9 @@ fun ClientDetailScreen(state: TrainerUiState, client: Client, onSession: (String
             WhiteCard {
                 when {
                     state.informationLoading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    // The client has not shared the questionnaire: not an error, and retrying changes nothing.
+                    state.informationFailure == Failure.Denied -> Text(tr(Res.string.client_information_not_shared),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     state.informationFailure != null -> {
                         InfoBanner(failureText(state.informationFailure), error = true)
                         TextButton(onClick = onRetryInformation) { Text(tr(Res.string.retry)) }

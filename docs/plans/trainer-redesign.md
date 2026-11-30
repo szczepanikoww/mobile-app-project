@@ -139,4 +139,18 @@ Known gaps:
 
 - `InviteBaseUrl` uses the app's own scheme (`trainingapp://join/`); messengers may not make it clickable, so the message also carries the code. A web domain with app links would fix that.
 - Clients do not see the trainer's "Od trenera" note or video yet; only the trainer does.
+- The session form's place is free text; the trainer's gyms are not suggested there yet.
+- A plan written out for one session ("FBW · Client · 1 Dec") is listed in Moje plany beside the templates.
+- Free gaps in the day view are only shown between two entries, not against the working hours.
+- UI language is mixed under the English locale: tab labels, plan section and profile are Polish-only resources.
 - Migrations V4 differ between this branch (`V4__profile_photo`) and `feature/stripe-payments` (`V4__prepaid_sessions`); renumber one before merging. A database already migrated by the other branch needs a fresh database (locally: `trainer_redesign`).
+
+### Device check (2026-11-30, emulator, local server)
+
+Clicked through Start, history (mark, correct), requests (accept, inline reject), calendar (day, week, new session, block), session details (comment, session plan, written-out copy), trainees (invite, archive, restore), plans, library note, profile (hours, gallery). Fixed on the way:
+
+- `R__grants.sql`: Flyway re-runs it only when it changes, so tables from V9–V11 had no rights for the app role (dashboard 500 on an existing database). It now also sets default privileges.
+- Back from a chat opened in the client card closed the card underneath; the shell's back handler now wins while a full-screen view is open.
+- Plus and invite sheets open fully, so one Back closes them.
+- A client who has not shared the questionnaire shows a plain note instead of an error with "Try again".
+- "Sessions: N" label; Polish texts for the trainer note in the exercise library; the gyms hint no longer promises place suggestions.

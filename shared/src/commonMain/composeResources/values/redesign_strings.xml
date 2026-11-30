@@ -75,7 +75,7 @@
     <string name="invite_message">Join my trainees in the training app:</string>
 
     <string name="profile_gyms_title">My gyms</string>
-    <string name="profile_gyms_hint">They are suggested as the place of a new session.</string>
+    <string name="profile_gyms_hint">The gyms where you train your clients.</string>
     <string name="profile_gyms_none">No gyms chosen yet.</string>
     <string name="profile_gyms_choose">Choose gyms</string>
     <string name="profile_gyms_save">Save</string>
@@ -90,4 +90,5 @@
     <string name="attendance_change_to_no_show">The session will be marked as a no-show. Payments do not change.</string>
     <string name="attendance_change_button_present">Change to: took place</string>
     <string name="attendance_change_button_no_show">Change to: no-show</string>
+    <string name="client_information_not_shared">The trainee has not shared this information with you yet.</string>
 </resources>

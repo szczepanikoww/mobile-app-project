@@ -140,14 +140,14 @@ private fun TrainerAppContent(state: TrainerUiState, model: TrainerViewModel, sh
         }
     }
     when (sheet) {
-        Sheet.Create -> ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = MaterialTheme.colorScheme.background) {
+        Sheet.Create -> ModalBottomSheet(onDismissRequest = { sheet = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.background) {
             CreateMenu(
                 onNewSession = { sheet = null; model.navigate(Route.SessionEditor()) },
                 onBlockTime = { sheet = null; model.navigate(Route.Availability) },
                 onInvite = openInvite,
             )
         }
-        Sheet.Invite -> ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = MaterialTheme.colorScheme.background) {
+        Sheet.Invite -> ModalBottomSheet(onDismissRequest = { sheet = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.background) {
             InviteSheet(state.invite, integrations.shareText, onRegenerate = { model.loadInvite(regenerate = true) }, onRetry = { model.loadInvite() })
         }
         null -> Unit
