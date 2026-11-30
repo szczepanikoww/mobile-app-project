@@ -218,8 +218,11 @@ class ClientIntegrationTest {
         clickOnUi(onAllNodesWithText("Michał Kowalczyk").onLast())
         waitForText("Wybierz dzień")
         waitForText("Akceptuję zasady odwołań", substring = true)
-        onNodeWithText("Wyślij prośbę").assertIsNotEnabled()
+        // Paying now online is the default (P1); cash keeps the plain request.
+        onNodeWithText("Dalej: zapłać", substring = true).assertIsNotEnabled()
         capture("client-booking-sheet-pl")
+        clickOnUi(onNodeWithText("Gotówką na miejscu"))
+        onNodeWithText("Wyślij prośbę").assertIsNotEnabled()
     }
 
     @Test

@@ -35,6 +35,7 @@ import com.trainingapp.server.scheduling.SessionRecord
 import com.trainingapp.server.scheduling.Sessions
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -52,6 +53,7 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import java.time.ZoneId
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -75,6 +77,15 @@ class BillingService(
         val ONLINE_SESSION_DUE = 7.days
 
         const val UNITS_PER_SESSION = 100
+
+        private val log = org.slf4j.LoggerFactory.getLogger(BillingService::class.java)
+        private const val REFUND_RECHECK_MILLIS = 15_000L
+
+        /** How long the client has to finish the provider's sheet before [reconcile] cancels the intent. */
+        val UNFINISHED_AFTER = 15.minutes
+
+        /** A pending payment that never got a provider reference is treated as abandoned after this long. */
+        val STALE_WITHOUT_REF = 120.seconds
     }
 
     // ----- Fee quotes and decisions (used inside Scheduling's transactions) -----
@@ -367,7 +378,9 @@ class BillingService(
         val payments = paymentRows.map { row ->
             val pid = row[Payments.id]
             val firstCharge = Allocations.selectAll().where { Allocations.paymentId eq pid }.orderBy(Allocations.createdAt).firstOrNull()?.get(Allocations.chargeId)
-            val refunded = Refunds.selectAll().where { (Refunds.paymentId eq pid) and (Refunds.status eq "SUCCEEDED") }.sumOf { it[Refunds.amountMinor] }
+            val refundRows = Refunds.selectAll().where { Refunds.paymentId eq pid }.toList()
+            val refunded = refundRows.filter { it[Refunds.status] == "SUCCEEDED" }.sumOf { it[Refunds.amountMinor] }
+            val refundPending = refundRows.filter { it[Refunds.status] == "PENDING" }.sumOf { it[Refunds.amountMinor] }
             PaymentDto(
                 id = pid.toString(),
                 chargeId = firstCharge?.toString(),
@@ -382,9 +395,11 @@ class BillingService(
                     else -> PaymentStateDto.PENDING
                 },
                 at = (row[Payments.settledAt] ?: row[Payments.createdAt]).toKotlin(),
+                refunded = MoneyDto(refunded, row[Payments.currency]).takeIf { refunded > 0 },
+                refundPending = MoneyDto(refundPending, row[Payments.currency]).takeIf { refundPending > 0 },
             )
         }
-        WalletDto(packages, charges, payments, now)
+        WalletDto(packages, charges, payments, now, paymentProvider.methods)
     }
 
     /** Package fees taken from credits have no money charge: built from fee_decision + consumed reservation. */
@@ -428,7 +443,9 @@ class BillingService(
      * provider's webhook arrives. Idempotent by [operationId] (`payment.operation_id`).
      */
     suspend fun pay(client: CurrentUser, chargeId: Uuid, method: PaymentMethodDto, operationId: Uuid): PayResponseDto {
-        if (method == PaymentMethodDto.CASH) throw invalid("method")
+        if (method == PaymentMethodDto.CASH || method !in paymentProvider.methods) throw invalid("method")
+        val retry = db.tx { Payments.selectAll().where { Payments.operationId eq operationId }.any() }
+        if (!retry) releaseAbandoned(chargeId)
         // Phase 1: payment + allocation in one transaction with the charge row locked.
         val paymentId = db.tx {
             Payments.selectAll().where { Payments.operationId eq operationId }.singleOrNull()?.let { existing ->
@@ -476,10 +493,148 @@ class BillingService(
             Payments.update({ (Payments.id eq paymentId) and Payments.providerRef.isNull() }) { it[providerRef] = intent.ref }
             if (paymentProvider is FakePaymentProvider) {
                 schedule(JobQueue.FAKE_PAYMENT_CONFIRM, "fake-confirm:$paymentId", dbNow() + fakeConfirmDelaySeconds.seconds, mapOf("paymentId" to paymentId))
+            } else {
+                schedule(JobQueue.PAYMENT_RECONCILE, "reconcile:$paymentId", dbNow() + UNFINISHED_AFTER, mapOf("paymentId" to paymentId))
             }
         }
         val payment = wallet(client).payments.first { it.id == paymentId.toString() }
-        return PayResponseDto(payment, intent.clientSecret)
+        return PayResponseDto(payment, intent.clientSecret, paymentProvider.name, paymentProvider.publishableKey)
+    }
+
+    /**
+     * Before a new payment: pending payments of [chargeId] that the client left unfinished in the provider's sheet are
+     * cancelled at the provider and marked FAILED. One the provider is processing (or has paid) stays PENDING, so the
+     * pay call still answers "a payment is already pending". A pending row without a provider reference is from a
+     * call that never reached the provider; after [STALE_WITHOUT_REF] it is failed too.
+     */
+    private suspend fun releaseAbandoned(chargeId: Uuid) {
+        val pending = db.tx {
+            val now = dbNow()
+            (Allocations innerJoin Payments).selectAll()
+                .where { (Allocations.chargeId eq chargeId) and (Payments.status eq "PENDING") and (Payments.provider eq paymentProvider.name) }
+                .map { Triple(it[Payments.id], it[Payments.providerRef], it[Payments.createdAt].toKotlin() < now - STALE_WITHOUT_REF) }
+        }
+        for ((id, ref, stale) in pending) {
+            val cancelled = if (ref == null) stale else paymentProvider.cancel(ref)
+            if (cancelled) db.tx { failPending(id) }
+        }
+    }
+
+    private fun JdbcTransaction.failPending(paymentId: Uuid): Boolean = settlePending(paymentId, "FAILED")
+
+    /** PENDING → SUCCEEDED or FAILED, once (the row is locked); false when it was already final. */
+    private fun JdbcTransaction.settlePending(paymentId: Uuid, status: String): Boolean {
+        val row = Payments.selectAll().where { Payments.id eq paymentId }.forUpdate(ForUpdateOption.ForUpdate).single()
+        if (row[Payments.status] != "PENDING") return false
+        val now = dbNow()
+        Payments.update({ Payments.id eq paymentId }) {
+            it[Payments.status] = status
+            if (status == "SUCCEEDED") it[settledAt] = now.toOffset()
+        }
+        val clientId = with(identity) { relationship(row[Payments.relationshipId]) }?.clientId
+        emit("payment", paymentId, "payment.${status.lowercase()}", mapOf("relationshipId" to row[Payments.relationshipId], "clientId" to clientId))
+        when (status) {
+            "SUCCEEDED" -> with(Prepaid) { onPaymentSucceeded(paymentId, now) }
+            "FAILED" -> releaseUnpaidBookings(paymentId, now)
+        }
+        return true
+    }
+
+    /**
+     * A prepayment that was cancelled (sheet closed, intent cancelled) withdraws its booking request soon after, unless
+     * the client has started another payment for it by then ([com.trainingapp.server.scheduling.SchedulingService.expireUnpaid]).
+     */
+    private fun JdbcTransaction.releaseUnpaidBookings(paymentId: Uuid, now: Instant) {
+        val chargeIds = Allocations.selectAll().where { Allocations.paymentId eq paymentId }.map { it[Allocations.chargeId] }
+        if (chargeIds.isEmpty()) return
+        Charges.selectAll().where { (Charges.id inList chargeIds) and (Charges.kind eq "SESSION") }.mapNotNull { it[Charges.sessionId] }
+            .filter { sid -> Sessions.selectAll().where { (Sessions.id eq sid) and (Sessions.awaitingPayment eq true) }.any() }
+            .forEach { sid -> schedule(JobQueue.PREPAY_ABANDONED, "prepay-abandoned:$sid:$paymentId", now, mapOf("sessionId" to sid)) }
+    }
+
+    private val refundChecked = java.util.concurrent.ConcurrentHashMap<Uuid, Long>()
+
+    /**
+     * Worker step: sends PENDING refunds to the provider (once, with the refund's operation id as idempotency key) and
+     * re-checks those the provider is still processing. Refunds of payments by another provider (cash) are left to
+     * the trainer. Returns how many refunds changed.
+     */
+    suspend fun processRefunds(batch: Int = 20): Int {
+        data class Due(val id: Uuid, val paymentId: Uuid, val paymentRef: String?, val amount: Long, val operationId: Uuid, val refundRef: String?, val relationshipId: Uuid)
+        val due = db.tx {
+            Refunds.join(Payments, JoinType.INNER, Refunds.paymentId, Payments.id).selectAll()
+                .where { (Refunds.status eq "PENDING") and (Payments.provider eq paymentProvider.name) }
+                .orderBy(Refunds.createdAt, SortOrder.ASC).limit(batch)
+                .map { Due(it[Refunds.id], it[Payments.id], it[Payments.providerRef], it[Refunds.amountMinor], it[Refunds.operationId], it[Refunds.providerRef], it[Payments.relationshipId]) }
+        }
+        var changed = 0
+        for (refund in due) {
+            val paymentRef = refund.paymentRef ?: continue
+            val lastCheck = refundChecked[refund.id] ?: 0L
+            if (refund.refundRef != null && System.currentTimeMillis() - lastCheck < REFUND_RECHECK_MILLIS) continue
+            val result = try {
+                if (refund.refundRef == null) paymentProvider.refund(paymentRef, refund.amount, refund.operationId) else paymentProvider.refundStatus(refund.refundRef)
+            } catch (e: Exception) {
+                log.warn("refund {} not sent: {}", refund.id, e.javaClass.simpleName)
+                continue
+            }
+            refundChecked[refund.id] = System.currentTimeMillis()
+            db.tx {
+                val updated = Refunds.update({ (Refunds.id eq refund.id) and (Refunds.status eq "PENDING") }) {
+                    it[providerRef] = result.ref
+                    if (result.status != "PENDING") it[status] = result.status
+                    if (result.status == "SUCCEEDED") it[settledAt] = dbNow().toOffset()
+                }
+                if (updated > 0 && result.status != "PENDING") {
+                    if (result.status == "FAILED") log.warn("refund {} failed at the provider", refund.id)
+                    val clientId = with(identity) { relationship(refund.relationshipId) }?.clientId
+                    emit("payment", refund.paymentId, "refund.${result.status.lowercase()}", mapOf("clientId" to clientId))
+                    changed++
+                }
+            }
+        }
+        return changed
+    }
+
+    /**
+     * Worker job [JobQueue.PAYMENT_RECONCILE], [UNFINISHED_AFTER] after a provider payment started: a webhook that never
+     * arrived is replaced by the provider's own status, and an intent the client left in the sheet (e.g. the app was
+     * closed) is cancelled so the charge can be paid again. One still being processed is checked again later.
+     */
+    suspend fun reconcile(paymentId: Uuid) {
+        val row = db.tx { Payments.selectAll().where { Payments.id eq paymentId }.singleOrNull() } ?: return
+        if (row[Payments.status] != "PENDING" || row[Payments.provider] != paymentProvider.name) return
+        val ref = row[Payments.providerRef] ?: run { db.tx { failPending(paymentId) }; return }
+        when (paymentProvider.fetchStatus(ref)) {
+            "SUCCEEDED" -> db.tx { settlePending(paymentId, "SUCCEEDED") }
+            "FAILED" -> db.tx { failPending(paymentId) }
+            else -> if (paymentProvider.cancel(ref)) {
+                db.tx { failPending(paymentId) }
+            } else {
+                db.tx {
+                    val next = dbNow() + UNFINISHED_AFTER
+                    schedule(JobQueue.PAYMENT_RECONCILE, "reconcile:$paymentId:${next.epochSeconds}", next, mapOf("paymentId" to paymentId))
+                }
+            }
+        }
+    }
+
+    /**
+     * The client closed the provider's sheet without paying: the intent is cancelled at the provider and the payment
+     * marked FAILED, so the charge can be paid again. When the provider is already processing or has settled it, the
+     * payment stays PENDING and the webhook decides. Answers the payment as the wallet shows it.
+     */
+    suspend fun abandon(client: CurrentUser, paymentId: Uuid): PaymentDto {
+        val row = db.tx { Payments.selectAll().where { Payments.id eq paymentId }.singleOrNull() } ?: throw notFound("payment")
+        val relationship = db.tx { with(identity) { relationship(row[Payments.relationshipId]) } }
+        if (relationship == null || relationship.clientId != client.id) {
+            throw notFound("payment", DeniedSubject("payment", paymentId, row[Payments.relationshipId]))
+        }
+        val ref = row[Payments.providerRef]
+        if (row[Payments.status] == "PENDING" && row[Payments.provider] == paymentProvider.name && ref != null && paymentProvider.cancel(ref)) {
+            db.tx { failPending(paymentId) }
+        }
+        return wallet(client).payments.first { it.id == paymentId.toString() }
     }
 
     /**
@@ -505,16 +660,14 @@ class BillingService(
                 "payment.failed" -> "FAILED"
                 else -> null
             }
-            // Out-of-order or unknown events: trust the provider's current state, not the event.
-            val status = paymentProvider.fetchStatus(paymentRef).takeIf { it == "SUCCEEDED" || it == "FAILED" } ?: claimed
-            if (status != null) {
-                val now = dbNow()
-                Payments.update({ Payments.id eq payment[Payments.id] }) {
-                    it[Payments.status] = status
-                    if (status == "SUCCEEDED") it[settledAt] = now.toOffset()
-                }
-                emit("payment", payment[Payments.id], "payment.${status.lowercase()}", mapOf("relationshipId" to payment[Payments.relationshipId]))
+            // Out-of-order or unknown events: trust the provider's current state, not the event. While the provider
+            // still has it open (e.g. a declined card the client may retry), nothing is applied.
+            val status = when (val current = paymentProvider.fetchStatus(paymentRef)) {
+                "SUCCEEDED", "FAILED" -> current
+                "PENDING" -> null
+                else -> claimed
             }
+            if (status != null) settlePending(payment[Payments.id], status)
         }
         ProviderEvents.update({ (ProviderEvents.provider eq providerName) and (ProviderEvents.eventId eq eventId) }) {
             it[processedAt] = dbNow().toOffset()

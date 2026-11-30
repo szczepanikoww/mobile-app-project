@@ -154,6 +154,8 @@
     <string name="method_test">Test mode</string>
     <string name="method_cash">Cash</string>
     <string name="test_mode_note">Test mode: no money is charged.</string>
+    <string name="payment_checkout_failed">The payment was not completed and nothing was charged. You can try again.</string>
+    <string name="payment_merchant_name">TrainerApp (test mode)</string>
 
     <string name="error_unsent">Not sent. No connection – try again when you are back online.</string>
     <string name="error_conflict">The data changed in the meantime or the time is already taken. We refreshed it – check and try again.</string>
@@ -204,7 +206,7 @@
     <string name="shortcut_sessions">My sessions</string>
     <string name="shortcut_chat">Message your trainer</string>
     <string name="shortcut_package">My package</string>
-<string name="join_with_code">I have a code from my trainer</string>
+    <string name="join_with_code">I have a code from my trainer</string>
     <string name="join_with_code_hint">The code is in your trainer's invite link.</string>
     <string name="join_code_label">Invite code</string>
     <string name="join_action">Join</string>
@@ -219,4 +221,20 @@
     <string name="client_gyms_choose">Choose gyms</string>
     <string name="client_gyms_save">Save</string>
     <string name="client_gyms_failed">The gyms could not be saved.</string>
+    <string name="state_awaiting_payment">Awaiting payment</string>
+    <string name="awaiting_payment_info">The trainer gets the request once the payment is confirmed. An unpaid request expires after 30 minutes.</string>
+    <string name="booking_payment_heading">Payment</string>
+    <string name="booking_pay_now">Pay now online</string>
+    <string name="booking_pay_cash">Cash at the session</string>
+    <string name="booking_pay_now_info">Card, BLIK or Przelewy24. The trainer gets the request once it is paid. If it is not accepted, you get your money back.</string>
+    <string name="continue_to_payment">Continue: pay %1$s</string>
+    <string name="payment_title_booking">Pay for the session</string>
+    <string name="booking_payment_note">The trainer gets the request once the payment is confirmed. If it is not accepted, you get your money back.</string>
+    <string name="message_booking_payment_pending">Payment in progress · the trainer gets the request once it is confirmed</string>
+    <string name="message_booking_not_paid">The request was not sent · nothing was charged</string>
+    <string name="refund_done">refunded %1$s</string>
+    <string name="refund_pending">refund of %1$s in progress</string>
+    <string name="settle_prepaid_full">The %1$s you paid will be refunded in full.</string>
+    <string name="settle_prepaid_partial">We keep %1$s of what you paid and refund %2$s.</string>
+    <string name="settle_prepaid_none">The %1$s fee is covered by what you paid. Nothing is refunded.</string>
 </resources>

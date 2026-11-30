@@ -25,6 +25,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -56,10 +57,12 @@ import com.trainingapp.feature.client.presentation.WalletViewModel
 import com.trainingapp.feature.client.resources.*
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import pl.trainer.domain.CheckoutResult
 import pl.trainer.domain.ClientSession
 import pl.trainer.ui.LocalProfilePhotoChange
 import pl.trainer.ui.MyPhoto
 import pl.trainer.ui.PhotoUploadState
+import pl.trainer.ui.LocalProviderPaymentSheet
 import pl.trainer.ui.PlatformBackHandler
 
 /** What the client shell needs from the app: other features' entry points and the session actions. */
@@ -152,14 +155,64 @@ fun ClientShell(
         }
     }
     val paymentPending = stringResource(Res.string.message_payment_pending)
+    val bookingPaymentPending = stringResource(Res.string.message_booking_payment_pending)
     LaunchedEffect(walletState.paymentSubmitted) {
         if (walletState.paymentSubmitted) {
+            val forBooking = walletState.bookingPaymentSubmitted
             wallet.dismissSubmitted()
-            snackbar.showSnackbar(paymentPending)
+            snackbar.showSnackbar(if (forBooking) bookingPaymentPending else paymentPending)
+            schedule.reload()
+        }
+    }
+    // A request booked with "pay now" goes straight to its payment (P1).
+    LaunchedEffect(scheduleState.prepayment) {
+        scheduleState.prepayment?.let { prepayment ->
+            schedule.consumePrepayment()
+            wallet.payCharge(prepayment.chargeId, prepayment.sessionId)
+        }
+    }
+    LaunchedEffect(walletState.abandonedBooking) {
+        walletState.abandonedBooking?.let { sessionId ->
+            wallet.consumeAbandonedBooking()
+            schedule.withdrawUnpaid(sessionId)
+        }
+    }
+    val bookingNotPaid = stringResource(Res.string.message_booking_not_paid)
+    LaunchedEffect(walletState.bookingNotPaid) {
+        if (walletState.bookingNotPaid) {
+            wallet.dismissBookingNotPaid()
+            schedule.reload()
+            snackbar.showSnackbar(bookingNotPaid)
+        }
+    }
+    // A started Stripe payment is confirmed in the provider's sheet; its result goes back to the wallet.
+    val providerSheet = LocalProviderPaymentSheet.current
+    DisposableEffect(providerSheet, wallet) {
+        val listener: (CheckoutResult) -> Unit = wallet::onCheckoutResult
+        providerSheet?.onResult = listener
+        onDispose { if (providerSheet?.onResult === listener) providerSheet.onResult = null }
+    }
+    val merchantName = stringResource(Res.string.payment_merchant_name)
+    LaunchedEffect(walletState.checkout) {
+        val checkout = walletState.checkout ?: return@LaunchedEffect
+        if (checkout.presented) return@LaunchedEffect
+        if (providerSheet == null) {
+            wallet.onCheckoutResult(CheckoutResult.Failed("no provider sheet on this platform"))
+        } else {
+            wallet.checkoutPresented()
+            providerSheet.present(checkout.checkout, merchantName)
         }
     }
 
     val openSession: (String) -> Unit = { shell.open(ClientRoute.SessionDetail(it)) }
+    // Payments and refunds settle on the server later (webhooks, refunds): opening the tab shows the current state.
+    LaunchedEffect(shellState.tab) {
+        when (shellState.tab) {
+            ClientTab.Wallet -> wallet.reload()
+            ClientTab.Calendar -> schedule.reload()
+            else -> Unit
+        }
+    }
     val openWallet: () -> Unit = { shell.select(ClientTab.Wallet) }
     val scope = rememberCoroutineScope()
     val notAvailable = stringResource(Res.string.settings_not_available)
@@ -214,6 +267,9 @@ fun ClientShell(
                                     onShowPolicy = { schedule.showPolicy(it) },
                                     onChat = actions.onOpenChat,
                                     onAddToCalendar = actions.onAddToCalendar,
+                                    onPayBooking = { session ->
+                                        session.session.payment?.prepaymentChargeId?.let { wallet.payCharge(it, session.id) }
+                                    },
                                 ),
                             )
                         }
@@ -294,6 +350,7 @@ fun ClientShell(
                 onShowPolicy = { schedule.showPolicy(it) },
                 onSend = schedule::sendBooking,
                 onDismiss = schedule::closeBooking,
+                onPayNow = schedule::bookingPayNow,
             ),
         )
     }
@@ -349,6 +406,7 @@ fun ClientShell(
     walletState.payment?.let { sheet ->
         PaymentSheet(
             state = sheet,
+            methods = walletState.paymentMethods,
             submitting = walletState.submitting,
             offline = walletState.offline,
             onMethod = wallet::paymentMethod,
