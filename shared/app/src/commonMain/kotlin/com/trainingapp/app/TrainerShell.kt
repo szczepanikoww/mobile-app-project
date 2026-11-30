@@ -126,6 +126,8 @@ fun TrainerShell(actions: WorkoutNavigationActions) {
                         onOpenChats = links.onOpenChats,
                         onOpenChat = links.onOpenChat,
                         onOpenProfile = links.onOpenProfile,
+                        onOpenVideo = links.onOpenVideo,
+                        videoClosed = links.videoClosed.value,
                         planSection = { target ->
                             TrainerPlanSection(
                                 target = target,

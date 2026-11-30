@@ -69,6 +69,8 @@ private fun TrainerAppContent(state: TrainerUiState, model: TrainerViewModel, sh
         onDispose { screenState.removeState(screenKey) }
     }
     PlatformBackHandler(!main) { model.back() }
+    // After a video closes, refresh quietly: a reply removes it from "Wymaga reakcji".
+    LaunchedEffect(integrations.videoClosed) { if (integrations.videoClosed > 0) model.refresh() }
     LaunchedEffect(state.saved) {
         if (state.saved) { snackbar.showSnackbar(savedMessage); model.dismissFeedback() }
     }
@@ -89,6 +91,7 @@ private fun TrainerAppContent(state: TrainerUiState, model: TrainerViewModel, sh
         Route.Requests -> Res.string.start_requests
         Route.History -> Res.string.start_history
         Route.Payments -> Res.string.start_payments
+        is Route.Workout -> Res.string.workout_title
     })
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -172,7 +175,8 @@ private fun TrainerRouteContent(state: TrainerUiState, model: TrainerViewModel, 
                 EmptyContent(Icons.Outlined.FitnessCenter, tr(Res.string.nav_plans), tr(Res.string.screen_integration_pending))
             }
         }
-        Route.Requests -> RequestsScreen(state, onAccept = model::accept, onReject = model::reject, onOpen = model::openSessionById)
+        Route.Requests -> RequestsScreen(state, onAccept = model::accept, onReject = model::reject, onOpen = model::openSessionById,
+            onOpenVideo = integrations.onOpenVideo)
         Route.History -> HistoryScreen(state, onAttended = model::complete, onNoShow = model::noShow, onOpen = model::openSessionById,
             onCorrect = model::correctAttendance)
         Route.Payments -> PaymentsScreen(state, onRetry = model::loadPayments)
@@ -197,8 +201,12 @@ private fun TrainerRouteContent(state: TrainerUiState, model: TrainerViewModel, 
                 onIntegration = {},
                 onChat = integrations.onOpenChat?.let { open -> { open(client.id) } },
                 onArchive = { model.setArchived(client.id, it) },
-                planSection = integrations.planSection)
+                planSection = integrations.planSection,
+                onWorkout = { model.navigate(Route.Workout(client.id, it)) },
+                onRetryProgress = { model.loadProgress(client.id) })
         }
+        is Route.Workout -> WorkoutDetailScreen(state, route.clientId, route.workoutId, onSession = model::openSessionById,
+            onOpenVideo = integrations.onOpenVideo)
         is Route.SessionEditor -> SessionEditorScreen(state, route, model::saveTimeForEditor, model::clearActionFailure)
         is Route.ClientInformationEditor -> ClientInformationEditor(state, route.clientId, onRetry = { model.loadClientInformation(route.clientId) },
             onSave = { birth, weight, height, goal, injuries, limitations -> model.saveClientInformation(route.clientId, birth, weight, height, goal, injuries, limitations) })

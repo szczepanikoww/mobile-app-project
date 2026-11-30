@@ -33,6 +33,8 @@ sealed interface Route {
     data object History : Route
     /** Start: this week's payments. */
     data object Payments : Route
+    /** A trainee's logged workout: plan and result side by side. */
+    data class Workout(val clientId: String, val workoutId: String) : Route
 }
 
 /** The trainer's permanent invite link in the invite sheet. */
@@ -71,6 +73,8 @@ data class TrainerUiState(
     val canEditClientInformation: Boolean = true,
     val invite: InviteState = InviteState(),
     val payments: WeekPaymentsState = WeekPaymentsState(),
+    /** Results of the trainee whose card is open (workouts, records, measurements). */
+    val progress: ClientProgress? = null,
 ) {
     val route get() = routes.last()
     /** The server's date for the trainer; the fixed preview date in the demo. Never the device clock. */
@@ -103,6 +107,12 @@ data class TrainerUiState(
         }.sortedByDescending { it.start }
     }
 
+    /** Technique videos waiting for the trainer's reply, oldest first. */
+    val pendingVideos: List<PendingVideo> get() = data?.pendingVideos.orEmpty()
+
+    /** Everything "Wymaga reakcji" counts: open requests and unanswered technique videos. */
+    val attentionCount: Int get() = openRequests.size + pendingVideos.size
+
     /** Past sessions whose attendance is not marked yet. */
     val unmarkedSessions: List<Session> get() = pastSessions.filter { it.status == SessionStatus.Confirmed }
 }
@@ -123,6 +133,7 @@ class TrainerViewModel(
     private var reviewJob: Job? = null
     private var inviteJob: Job? = null
     private var paymentsJob: Job? = null
+    private var progressJob: Job? = null
 
     init { reload() }
 
@@ -182,6 +193,18 @@ class TrainerViewModel(
         }
     }
 
+    /** Reloads without the loading state, keeping the current data when it fails (e.g. after a video reply). */
+    fun refresh() {
+        if (state.value.data == null || state.value.loading) return
+        viewModelScope.launch {
+            try {
+                val data = repository.load()
+                mutableState.update { it.copy(data = data) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (_: Exception) { }
+        }
+    }
+
     fun scenario(value: DemoScenario) {
         if (state.value.submitting) return
         (repository as? DemoTrainerRepository)?.scenario = value
@@ -194,7 +217,7 @@ class TrainerViewModel(
     fun navigate(route: Route) {
         mutableState.update { it.copy(routes = it.routes + route, actionFailure = null, saved = false) }
         when (route) {
-            is Route.ClientDetail -> loadClientInformation(route.id)
+            is Route.ClientDetail -> { loadClientInformation(route.id); loadProgress(route.id) }
             is Route.ClientInformationEditor -> if (state.value.informationClientId != route.clientId || state.value.clientInformation == null) loadClientInformation(route.clientId)
             is Route.RequestDetail -> loadReview(route.id)
             else -> Unit
@@ -205,6 +228,31 @@ class TrainerViewModel(
         mutableState.update { it.copy(routes = it.routes.dropLast(1).ifEmpty { listOf(Route.Main) }, actionFailure = null) }
         (state.value.route as? Route.ClientDetail)?.let {
             if (state.value.informationClientId != it.id) loadClientInformation(it.id)
+            if (state.value.progress?.clientId != it.id) loadProgress(it.id)
+        }
+    }
+
+    /**
+     * Loads the trainee's results for the client card. Each part fails on its own: a trainee may share workouts but
+     * not measurements, which shows as "not shared" in that section only.
+     */
+    fun loadProgress(clientId: String) {
+        progressJob?.cancel()
+        mutableState.update { it.copy(progress = ClientProgress(clientId)) }
+        progressJob = viewModelScope.launch {
+            suspend fun <T> part(read: suspend () -> List<T>): ProgressPart<T> = try {
+                ProgressPart.Ready(read())
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: TrainerException) {
+                if (e.failure == Failure.Denied) ProgressPart.NotShared else ProgressPart.Failed
+            } catch (_: Exception) { ProgressPart.Failed }
+            val workouts = part { repository.clientWorkouts(clientId) }
+            mutableState.update { if (it.progress?.clientId == clientId) it.copy(progress = it.progress.copy(workouts = workouts)) else it }
+            val records = part { repository.clientRecords(clientId) }
+            val measurements = part { repository.clientMeasurements(clientId) }
+            mutableState.update {
+                if (it.progress?.clientId == clientId) it.copy(progress = it.progress.copy(records = records, measurements = measurements)) else it
+            }
         }
     }
     fun date(date: LocalDate) = mutableState.update { it.copy(selectedDate = date) }

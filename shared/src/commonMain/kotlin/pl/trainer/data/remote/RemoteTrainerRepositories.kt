@@ -21,6 +21,12 @@ import pl.trainer.domain.InviteLink
 import pl.trainer.domain.InviteLinkSource
 import com.trainingapp.contract.api.SessionResultDto
 import com.trainingapp.contract.api.TrainerDashboardDto
+import com.trainingapp.contract.api.MeasurementDto
+import com.trainingapp.contract.api.PersonalRecordDto
+import com.trainingapp.contract.api.WorkoutLogDto
+import pl.trainer.domain.Measurement
+import pl.trainer.domain.PersonalRecord
+import pl.trainer.domain.WorkoutResult
 import com.trainingapp.contract.money.Money
 import com.trainingapp.contract.policy.CancellationPolicy
 import com.trainingapp.contract.policy.PolicyRules
@@ -131,6 +137,15 @@ class RemoteTrainerRepository(private val api: TrainerApiClient) : TrainerReposi
         api.command(HttpMethod.Put, "trainer/sessions/$sessionId/comment", SessionCommentRequest(comment))
         return load()
     }
+
+    override suspend fun clientWorkouts(clientId: String): List<WorkoutResult> =
+        api.get<List<WorkoutLogDto>>("trainer/clients/$clientId/workouts?limit=50").map { it.toModel() }
+
+    override suspend fun clientRecords(clientId: String): List<PersonalRecord> =
+        api.get<List<PersonalRecordDto>>("trainer/clients/$clientId/records").map { PersonalRecord(it.exerciseName, it.weightGrams, it.reps, it.completedAt) }
+
+    override suspend fun clientMeasurements(clientId: String): List<Measurement> =
+        api.get<List<MeasurementDto>>("trainer/clients/$clientId/measurements").map { Measurement(it.kind, it.valueThousandths, it.measuredAt) }
 
     /** The client enters this information; the trainer only reads it (TB1). */
     override suspend fun saveClientInformation(clientId: String, information: ClientInformation): ClientInformation =

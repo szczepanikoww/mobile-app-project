@@ -189,6 +189,22 @@ class DemoTrainerRepository(
         return information
     }
 
+    /** Results of the demo trainee c1; other trainees have none. [DemoScenario.Denied] stands for "not shared". */
+    private suspend fun <T> progress(clientId: String, items: () -> List<T>): List<T> {
+        delay(latencyMillis)
+        when (scenario) {
+            DemoScenario.Denied -> throw TrainerException(Failure.Denied)
+            DemoScenario.Error -> throw TrainerException(Failure.Load)
+            DemoScenario.Offline -> throw TrainerException(Failure.Offline)
+            else -> Unit
+        }
+        return if (clientId == "c1") items() else emptyList()
+    }
+
+    override suspend fun clientWorkouts(clientId: String) = progress(clientId, ::demoWorkouts)
+    override suspend fun clientRecords(clientId: String) = progress(clientId, ::demoRecords)
+    override suspend fun clientMeasurements(clientId: String) = progress(clientId, ::demoMeasurements)
+
     override suspend fun requestReview(id: String): RequestReview {
         delay(latencyMillis)
         when (scenario) {

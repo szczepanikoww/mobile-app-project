@@ -87,11 +87,16 @@ enum class TrainerDestination(val label: StringResource, val icon: ImageVector) 
     Plans(Res.string.nav_plans, Icons.Outlined.FitnessCenter),
 }
 
-/** What the trainer views open in the shell: the conversations, one conversation and the profile. */
+/**
+ * What the trainer views open in the shell: the conversations, one conversation, the profile and a technique video.
+ * [videoClosed] counts closed videos, so the views can refresh what still waits for a reply.
+ */
 class TrainerShellLinks(
     val onOpenChats: () -> Unit,
     val onOpenChat: (clientId: String) -> Unit,
     val onOpenProfile: () -> Unit,
+    val onOpenVideo: (mediaId: String) -> Unit = {},
+    val videoClosed: androidx.compose.runtime.State<Int> = androidx.compose.runtime.mutableIntStateOf(0),
 )
 
 /**
@@ -128,12 +133,17 @@ fun TrainerShell(
     )
     LaunchedEffect(photoUpload) { photoMessages[photoUpload]?.let { snackbarHostState.showSnackbar(it) } }
 
+    val videoClosed = remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val push: (TrainerRoute) -> Unit = { routeKeys = ArrayList(routeKeys + it.key) }
-    val pop: () -> Unit = { routeKeys = ArrayList(routeKeys.dropLast(1)) }
+    val pop: () -> Unit = {
+        if (routeKeys.lastOrNull()?.let(TrainerRoute::fromKey) is TrainerRoute.TechniqueVideo) videoClosed.intValue++
+        routeKeys = ArrayList(routeKeys.dropLast(1))
+    }
     val route = routeKeys.lastOrNull()?.let(TrainerRoute::fromKey)
     val showingTrainerFeature = trainerFeature != null && selected != TrainerDestination.Plans
     val links = remember {
-        TrainerShellLinks(onOpenChats = { push(TrainerRoute.Chats) }, onOpenChat = { push(TrainerRoute.Chat(it)) }, onOpenProfile = { push(TrainerRoute.Profile) })
+        TrainerShellLinks(onOpenChats = { push(TrainerRoute.Chats) }, onOpenChat = { push(TrainerRoute.Chat(it)) }, onOpenProfile = { push(TrainerRoute.Profile) },
+            onOpenVideo = { push(TrainerRoute.TechniqueVideo(it)) }, videoClosed = videoClosed)
     }
 
     Box(Modifier.fillMaxSize()) {

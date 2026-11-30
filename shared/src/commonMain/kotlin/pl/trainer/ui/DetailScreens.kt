@@ -204,12 +204,14 @@ fun ActionRow(icon: ImageVector, title: String, subtitle: String? = null, onClic
 
 /**
  * The client card: who it is, quick actions (chat, new session), the default plan, private information and notes,
- * then every session of the client, upcoming and past. Archiving is at the bottom and can be undone.
+ * upcoming sessions, then the history of past sessions and logged workouts, records and measurements. Archiving is
+ * at the bottom and can be undone.
  */
 @Composable
 fun ClientDetailScreen(state: TrainerUiState, client: Client, onSession: (String) -> Unit, onNewSession: () -> Unit, onNotes: () -> Unit,
     onInformation: () -> Unit, onRetryInformation: () -> Unit, onIntegration: () -> Unit,
-    onChat: (() -> Unit)? = null, onArchive: (Boolean) -> Unit = {}, planSection: (@Composable (PlanTarget) -> Unit)? = null) {
+    onChat: (() -> Unit)? = null, onArchive: (Boolean) -> Unit = {}, planSection: (@Composable (PlanTarget) -> Unit)? = null,
+    onWorkout: (String) -> Unit = {}, onRetryProgress: () -> Unit = {}) {
     var confirmArchive by remember(client.id) { mutableStateOf(false) }
     if (!client.active) {
         Column(Modifier.fillMaxSize().padding(Layout.gutter), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Layout.medium)) {
@@ -298,20 +300,13 @@ fun ClientDetailScreen(state: TrainerUiState, client: Client, onSession: (String
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(Layout.small)) {
-            SectionTitle(tr(Res.string.client_sessions))
-            if (upcoming.isEmpty() && past.isEmpty()) Text(tr(Res.string.history_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (upcoming.isNotEmpty()) {
-                Text(tr(Res.string.client_sessions_upcoming), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.semantics { heading() })
-                upcoming.forEach { SessionRow(it, client, onClick = { onSession(it.id) }, showDate = true) }
-            }
-            if (past.isNotEmpty()) {
-                Text(tr(Res.string.client_sessions_past), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = Layout.small).semantics { heading() })
-                past.forEach { SessionRow(it, client, onClick = { onSession(it.id) }, showDate = true, finished = true) }
-            }
+        if (upcoming.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(Layout.small)) {
+            SectionTitle(tr(Res.string.client_sessions_upcoming))
+            upcoming.forEach { SessionRow(it, client, onClick = { onSession(it.id) }, showDate = true) }
         }
+        ClientHistorySection(state, client, past, onSession = onSession, onWorkout = onWorkout, onRetry = onRetryProgress)
+        RecordsSection(state, client.id)
+        MeasurementsSection(state, client.id)
         TextButton(onClick = { confirmArchive = true }, enabled = !state.submitting, modifier = Modifier.fillMaxWidth().heightIn(min = Layout.target)) {
             Icon(Icons.Outlined.Archive, null, Modifier.size(18.dp)); Spacer(Modifier.width(Layout.small)); Text(tr(Res.string.archive_client))
         }

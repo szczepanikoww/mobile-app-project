@@ -9,6 +9,13 @@ import com.trainingapp.contract.api.AvailabilityRuleDto
 import com.trainingapp.contract.api.CalendarBlockDto
 import com.trainingapp.contract.api.CreateBlockRequest
 import com.trainingapp.contract.api.TrainerDashboardDto
+import com.trainingapp.contract.api.PendingVideoDto
+import com.trainingapp.contract.media.MediaKind
+import com.trainingapp.server.db.Conversations
+import com.trainingapp.server.db.MediaAssets
+import com.trainingapp.server.db.MessageAttachments
+import com.trainingapp.server.db.Messages
+import org.jetbrains.exposed.v1.core.JoinType
 import com.trainingapp.server.db.AppUsers
 import com.trainingapp.server.db.AvailabilityRules
 import com.trainingapp.server.db.CalendarBlocks
@@ -59,7 +66,41 @@ class TrainerCalendar(private val db: Db, private val clock: ServerClock) {
             notes = latestNotes(trainerId),
             serverNow = now,
             sessionComments = sessionComments(trainerId, sessions.map { UUID.fromString(it.id) }),
+            pendingVideos = pendingVideos(trainerId),
         )
+    }
+
+    /**
+     * Technique videos clients sent in chat that the trainer has not answered: a trainer reply quotes the video by
+     * attaching the same media, so a video counts until such a reply exists. Failed or deleted media are left out.
+     */
+    private fun pendingVideos(trainerId: UUID): List<PendingVideoDto> {
+        val conversations = Conversations.join(TrainerClients, JoinType.INNER, Conversations.relationshipId, TrainerClients.id)
+            .selectAll().where { (TrainerClients.trainerId eq trainerId) and (TrainerClients.status eq "ACTIVE") }
+            .associate { it[Conversations.id] to it[Conversations.relationshipId] }
+        if (conversations.isEmpty()) return emptyList()
+        val rows = Messages
+            .join(MessageAttachments, JoinType.INNER, Messages.id, MessageAttachments.messageId)
+            .join(MediaAssets, JoinType.INNER, MessageAttachments.mediaId, MediaAssets.id)
+            .selectAll()
+            .where { (Messages.conversationId inList conversations.keys.toList()) and Messages.deletedAt.isNull() and MediaAssets.deletedAt.isNull() }
+            .toList()
+        val answered = rows.filter { it[Messages.senderId] == trainerId }.map { it[MessageAttachments.mediaId] }.toSet()
+        return rows
+            .filter {
+                it[Messages.senderId] != trainerId && it[MediaAssets.kind] == MediaKind.TECHNIQUE_VIDEO.name &&
+                    it[MediaAssets.state] != "FAILED" && it[MessageAttachments.mediaId] !in answered
+            }
+            .distinctBy { it[MessageAttachments.mediaId] }
+            .sortedBy { it[Messages.createdAt] }
+            .map {
+                PendingVideoDto(
+                    mediaId = it[MessageAttachments.mediaId].toString(),
+                    clientId = conversations.getValue(it[Messages.conversationId]).toString(),
+                    caption = it[Messages.body].orEmpty(),
+                    sentAt = it[Messages.createdAt].toInstantK(),
+                )
+            }
     }
 
     private fun sessionComments(trainerId: UUID, ids: List<UUID>): Map<String, String> =

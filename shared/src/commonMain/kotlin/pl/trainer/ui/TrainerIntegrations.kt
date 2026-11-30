@@ -30,4 +30,8 @@ data class TrainerIntegrations(
     val planSection: (@Composable (PlanTarget) -> Unit)? = null,
     /** Opens the system share sheet with [text] (the invite message). */
     val shareText: ((text: String) -> Unit)? = null,
+    /** Opens a trainee's technique video in the chat's player, where the trainer replies to it. */
+    val onOpenVideo: ((mediaId: String) -> Unit)? = null,
+    /** Changes when the trainer closes a video, so the views can refresh what still waits for a reply. */
+    val videoClosed: Int = 0,
 )

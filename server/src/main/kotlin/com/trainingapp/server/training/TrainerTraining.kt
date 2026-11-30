@@ -7,6 +7,8 @@ import com.trainingapp.contract.api.AssignPlanRequest
 import com.trainingapp.contract.api.AssignedPlanDto
 import com.trainingapp.contract.api.MeasurementDto
 import com.trainingapp.contract.api.PersonalRecordDto
+import com.trainingapp.contract.api.TargetExerciseDto
+import com.trainingapp.contract.api.TargetSetDto
 import com.trainingapp.contract.api.WorkoutExerciseDto
 import com.trainingapp.contract.api.WorkoutLogDto
 import com.trainingapp.contract.api.WorkoutSetDto
@@ -532,9 +534,42 @@ class TrainerTraining(private val db: Db, private val clock: ServerClock, privat
             .orderBy(WorkoutExercises.position).toList()
         val sets = SetLogs.selectAll().where { (SetLogs.workoutLogId inList logIds) and SetLogs.deletedAt.isNull() }
             .orderBy(SetLogs.position).toList().groupBy { it[SetLogs.workoutExerciseId] }
-        val names = exerciseNames(exercises.map { it[WorkoutExercises.exerciseId] }.toSet())
+        // The plan day each workout followed: planned exercises and sets, read once per plan version.
+        val versionIds = logs.mapNotNull { it[WorkoutLogs.planVersionId] }.distinct()
+        val plannedExercises = if (versionIds.isEmpty()) emptyList() else PlannedExercises.selectAll()
+            .where { PlannedExercises.planVersionId inList versionIds }.orderBy(PlannedExercises.position).toList()
+        val plannedSets = if (versionIds.isEmpty()) emptyMap() else PlannedSets.selectAll()
+            .where { PlannedSets.planVersionId inList versionIds }.orderBy(PlannedSets.position).toList()
+            .groupBy { it[PlannedSets.planVersionId] to it[PlannedSets.plannedExerciseId] }
+        val dayNames = if (versionIds.isEmpty()) emptyMap() else PlanDays.selectAll()
+            .where { PlanDays.planVersionId inList versionIds }.associate { (it[PlanDays.planVersionId] to it[PlanDays.id]) to it[PlanDays.name] }
+        val names = exerciseNames((exercises.map { it[WorkoutExercises.exerciseId] } + plannedExercises.map { it[PlannedExercises.exerciseId] }).toSet())
         val byLog = exercises.groupBy { it[WorkoutExercises.workoutLogId] }
         logs.map { l ->
+            val version = l[WorkoutLogs.planVersionId]
+            val day = l[WorkoutLogs.planDayId]
+            val planned = if (version == null || day == null) emptyList() else plannedExercises
+                .filter { it[PlannedExercises.planVersionId] == version && it[PlannedExercises.dayId] == day }
+                .map { pe ->
+                    TargetExerciseDto(
+                        id = pe[PlannedExercises.id],
+                        exerciseId = pe[PlannedExercises.exerciseId].toString(),
+                        exerciseName = names[pe[PlannedExercises.exerciseId]] ?: pe[PlannedExercises.exerciseId].toString(),
+                        note = pe[PlannedExercises.note],
+                        sets = plannedSets[version to pe[PlannedExercises.id]].orEmpty().map { ps ->
+                            TargetSetDto(
+                                id = ps[PlannedSets.id],
+                                type = ps[PlannedSets.type],
+                                repsMin = ps[PlannedSets.repsMin],
+                                repsMax = ps[PlannedSets.repsMax],
+                                weightGrams = ps[PlannedSets.weightGrams],
+                                durationSeconds = ps[PlannedSets.durationSeconds],
+                                distanceMeters = ps[PlannedSets.distanceMeters],
+                                rpe = ps[PlannedSets.rpe]?.toDouble(),
+                            )
+                        },
+                    )
+                }
             WorkoutLogDto(
                 id = l[WorkoutLogs.id].toString(),
                 name = l[WorkoutLogs.name],
@@ -542,11 +577,17 @@ class TrainerTraining(private val db: Db, private val clock: ServerClock, privat
                 startedAt = l[WorkoutLogs.startedAt].toInstantK(),
                 finishedAt = l[WorkoutLogs.finishedAt]?.toInstantK(),
                 sessionId = l[WorkoutLogs.sessionId]?.toString(),
+                note = l[WorkoutLogs.note],
+                place = l[WorkoutLogs.place],
+                planDayName = if (version != null && day != null) dayNames[version to day] else null,
+                planned = planned,
                 exercises = byLog[l[WorkoutLogs.id]].orEmpty().map { e ->
                     WorkoutExerciseDto(
                         id = e[WorkoutExercises.id].toString(),
                         exerciseId = e[WorkoutExercises.exerciseId].toString(),
                         exerciseName = names[e[WorkoutExercises.exerciseId]] ?: e[WorkoutExercises.exerciseId].toString(),
+                        plannedExerciseId = e[WorkoutExercises.plannedExerciseId],
+                        note = e[WorkoutExercises.note],
                         sets = sets[e[WorkoutExercises.id]].orEmpty().map { s ->
                             WorkoutSetDto(
                                 id = s[SetLogs.id].toString(),
@@ -558,6 +599,7 @@ class TrainerTraining(private val db: Db, private val clock: ServerClock, privat
                                 distanceMeters = s[SetLogs.distanceMeters],
                                 completedAt = s[SetLogs.completedAt]?.toInstantK(),
                                 techniqueMediaId = s[SetLogs.techniqueMediaId]?.toString(),
+                                plannedSetId = s[SetLogs.plannedSetId],
                             )
                         },
                     )

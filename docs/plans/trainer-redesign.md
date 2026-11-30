@@ -104,6 +104,18 @@ Visual direction accepted (mockup 2026-11-26). Same structure as now (month, wee
 
 Decided: Akceptuj/Odrzuć also inline in the calendar; week view is a list of days with session cards, not an hour grid.
 
+## Trainee results (agreed 2026-11-30)
+
+The trainer sees what each trainee actually did against the plan.
+
+- **One timeline** in the client card, newest first: coached sessions ("Sesja", time and gym) and workouts the trainee did alone ("Samodzielnie"). A session the trainee attended without logging shows attendance only.
+- **Workout details:** a summary on top (sets done of planned, duration, new records), then each exercise with the plan and the result side by side, set by set (e.g. plan `4 × 5 · 90 kg`, done `90×5 · 90×5 · 90×4 · 85×5`). Below-plan sets are marked with an icon and text, skipped sets and exercises are labelled, exercises the trainee added are "spoza planu".
+- **Everything logged is shown:** kg × reps, RPE, time/distance, warm-up vs working sets, workout and exercise notes (secondary text), technique video on a set (camera icon; opens the same player and review as chat).
+- The trainee may log less or differently than planned; nothing is enforced.
+- **Technique videos** keep arriving as chat messages. Videos without the trainer's reply also count in Start's **Wymaga reakcji** and are listed there next to booking requests; replying removes them.
+- **Records and measurements:** two short sections in the client card (best results; last weight and circumferences with the change since the previous measurement).
+- No push notifications yet (the server only logs them).
+
 ## Implementation status (branch `redesign_trainer`)
 
 Merged first: `origin/workout-ui-refactor-aws-setup` (matbem, plan editor) and `demo-fixes` (plan assignment, plan pull, client auto-refresh; its dev-token session persistence was left out because the Firebase sign-in already restores sessions).
@@ -154,3 +166,15 @@ Clicked through Start, history (mark, correct), requests (accept, inline reject)
 - Plus and invite sheets open fully, so one Back closes them.
 - A client who has not shared the questionnaire shows a plain note instead of an error with "Try again".
 - "Sessions: N" label; Polish texts for the trainer note in the exercise library; the gyms hint no longer promises place suggestions.
+
+### Trainee results (2026-11-30)
+
+| Area | Where |
+| --- | --- |
+| Workout read with the plan day it followed (`planned`, `plannedExerciseId`, `plannedSetId`, notes, place) | `TrainerTraining.workouts`, `WorkoutLogDto` |
+| Unanswered technique videos on the dashboard (a reply that quotes the video removes it) | `TrainerCalendar.pendingVideos`, `TrainerDashboardDto.pendingVideos` |
+| Plan vs result comparison (as planned / below / above / skipped / extra; skipped and added exercises) | `pl/trainer/domain/Progress.kt` |
+| Client card: one history of sessions and workouts, records, measurements; workout details | `ProgressScreens.kt`, `DetailScreens.kt` |
+| Start: videos in "Wymaga reakcji", opened in the chat's player | `StartScreen.kt`, `TrainerShellLinks.onOpenVideo` |
+
+Known gaps: "Oznacz jako przejrzane" in the player is remembered on the device only, so such a video keeps counting until the trainer replies; parts the trainee did not share (workouts, measurements) show as "not shared" per section.

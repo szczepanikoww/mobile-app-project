@@ -264,4 +264,81 @@ class TrainingTest {
 
         assertEquals(HttpStatusCode.NotFound, signedIn("demo-other-trainer").get("$base/clients/${Seed.REL_1}/workouts").status)
     }
+
+    @Test
+    fun `a workout read carries the plan day it followed, so plan and result can be compared`() = apiTest {
+        val trainer = signedIn("demo-trainer")
+        val planned = trainer.createExercise()
+        val extra = trainer.createExercise(name = "Wiosłowanie hantlą")
+        val version = trainer.publishNew(planned.id).body<PublishPlanResponse>().version
+        val workoutId = uuid()
+        val fromPlan = uuid()
+        val added = uuid()
+        TrainerTestDatabase.exec(
+            """
+            INSERT INTO training.workout_log (id, client_id, plan_version_id, plan_day_id, name, state, started_at, finished_at, time_zone, note)
+            VALUES ('$workoutId', '${Seed.CLIENT_1}', '${version.id}', 'day-1', 'Push A', 'FINISHED', now() - interval '2 hours', now() - interval '1 hour', 'Europe/Warsaw', 'Ciężko dziś');
+            INSERT INTO training.workout_exercise (id, workout_log_id, position, exercise_id, planned_exercise_id)
+            VALUES ('$fromPlan', '$workoutId', 0, '${planned.id}', 'pe-1'), ('$added', '$workoutId', 1, '${extra.id}', NULL);
+            INSERT INTO training.set_log (id, workout_exercise_id, workout_log_id, exercise_id, position, type, planned_set_id, weight_grams, reps, completed_at)
+            VALUES ('${uuid()}', '$fromPlan', '$workoutId', '${planned.id}', 0, 'WORKING', 'set-1', 40000, 6, now() - interval '90 minutes'),
+                   ('${uuid()}', '$added', '$workoutId', '${extra.id}', 0, 'WORKING', NULL, 20000, 10, now() - interval '80 minutes');
+            """.trimIndent(),
+        )
+
+        val log = trainer.get("$base/clients/${Seed.REL_1}/workouts").body<List<WorkoutLogDto>>().single { it.id == workoutId }
+        assertEquals("Dzień 1", log.planDayName)
+        assertEquals("Ciężko dziś", log.note)
+        val target = log.planned.single()
+        assertEquals("pe-1", target.id)
+        assertEquals(planned.id, target.exerciseId)
+        assertEquals(8, target.sets.single().repsMin)
+        assertEquals(40000, target.sets.single().weightGrams)
+        val done = log.exercises.single { it.id == fromPlan }
+        assertEquals("pe-1", done.plannedExerciseId)
+        assertEquals("set-1", done.sets.single().plannedSetId)
+        // An exercise the client added has no plan counterpart.
+        assertEquals(null, log.exercises.single { it.id == added }.plannedExerciseId)
+    }
+
+    @Test
+    fun `technique videos wait on the dashboard until the trainer replies to them`() = apiTest {
+        val trainer = signedIn("demo-trainer")
+        val conversation = uuid()
+        val media = uuid()
+        TrainerTestDatabase.exec(
+            """
+            INSERT INTO messaging.conversation (id, relationship_id, last_seq) VALUES ('$conversation', '${Seed.REL_1}', 1)
+            ON CONFLICT (relationship_id) DO NOTHING;
+            INSERT INTO media.media_asset (id, owner_user_id, relationship_id, kind, state, content_type, size_bytes, storage_key, ready_at)
+            VALUES ('$media', '${Seed.CLIENT_1}', '${Seed.REL_1}', 'TECHNIQUE_VIDEO', 'READY', 'video/mp4', 10, 'k/$media', now());
+            """.trimIndent(),
+        )
+        val conv = TrainerTestDatabase.query("SELECT id FROM messaging.conversation WHERE relationship_id = '${Seed.REL_1}'") { rs -> rs.next(); rs.getString(1) }
+        val clientMessage = uuid()
+        TrainerTestDatabase.exec(
+            """
+            INSERT INTO messaging.message (id, conversation_id, seq, sender_id, body, created_at)
+            VALUES ('$clientMessage', '$conv', 1001, '${Seed.CLIENT_1}', 'Przysiad · seria 2/4', now());
+            INSERT INTO messaging.message_attachment (message_id, position, media_id) VALUES ('$clientMessage', 0, '$media');
+            """.trimIndent(),
+        )
+
+        val waiting = trainer.get("$base/dashboard").body<com.trainingapp.contract.api.TrainerDashboardDto>().pendingVideos
+        val video = waiting.single { it.mediaId == media }
+        assertEquals(Seed.REL_1.toString(), video.clientId)
+        assertEquals("Przysiad · seria 2/4", video.caption)
+
+        // The trainer's reply quotes the video (same media): it no longer waits.
+        val reply = uuid()
+        TrainerTestDatabase.exec(
+            """
+            INSERT INTO messaging.message (id, conversation_id, seq, sender_id, body, created_at)
+            VALUES ('$reply', '$conv', 1002, '${Seed.TRAINER}', 'Kolana na zewnątrz', now());
+            INSERT INTO messaging.message_attachment (message_id, position, media_id) VALUES ('$reply', 0, '$media');
+            """.trimIndent(),
+        )
+        val after = trainer.get("$base/dashboard").body<com.trainingapp.contract.api.TrainerDashboardDto>().pendingVideos
+        assertTrue(after.none { it.mediaId == media })
+    }
 }

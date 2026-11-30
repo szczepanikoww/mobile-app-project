@@ -52,7 +52,7 @@ fun StartScreen(
     ) {
         NextSessionCard(state, data, onSession, onNewSession)
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Layout.medium)) {
-            RequestsWidget(state.openRequests.size, onRequests, Modifier.weight(1f).fillMaxHeight())
+            RequestsWidget(state.openRequests.size, state.pendingVideos.size, onRequests, Modifier.weight(1f).fillMaxHeight())
             PaymentsWidget(state.payments, onPayments, Modifier.weight(1f).fillMaxHeight())
         }
         HistoryWidget(state, data, onHistory)
@@ -136,9 +136,13 @@ private fun HeroButton(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun RequestsWidget(count: Int, onClick: () -> Unit, modifier: Modifier) {
+private fun RequestsWidget(requests: Int, videos: Int, onClick: () -> Unit, modifier: Modifier) {
     val label = tr(Res.string.start_requests)
-    val supporting = if (count == 0) tr(Res.string.start_requests_none) else tr(Res.string.start_requests_count, count)
+    val count = requests + videos
+    val supporting = if (count == 0) tr(Res.string.start_requests_none) else listOfNotNull(
+        if (requests > 0) tr(Res.string.start_requests_count, requests) else null,
+        if (videos > 0) tr(Res.string.start_videos_count, videos) else null,
+    ).joinToString(" · ")
     WhiteCard(modifier.semantics(mergeDescendants = true) {}, onClick = onClick) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconTile(Icons.Outlined.NotificationsActive, if (count > 0) TileTone.Attention else TileTone.Neutral)
@@ -194,18 +198,53 @@ private fun HistoryWidget(state: TrainerUiState, data: TrainerDashboard, onClick
 
 // ---------------------------------------------------------------- the widgets' lists
 
-/** "Wymaga reakcji": every open booking and reschedule request with the change it asks for. */
+/**
+ * "Wymaga reakcji": every open booking and reschedule request with the change it asks for, then the technique videos
+ * waiting for the trainer's reply (opened in the chat's player).
+ */
 @Composable
-fun RequestsScreen(state: TrainerUiState, onAccept: (Session) -> Unit, onReject: (Session) -> Unit, onOpen: (String) -> Unit) {
+fun RequestsScreen(state: TrainerUiState, onAccept: (Session) -> Unit, onReject: (Session) -> Unit, onOpen: (String) -> Unit,
+    onOpenVideo: ((String) -> Unit)? = null) {
     val data = state.data ?: return
     val requests = state.openRequests
+    val videos = state.pendingVideos
     LazyColumn(contentPadding = PaddingValues(Layout.gutter), verticalArrangement = Arrangement.spacedBy(Layout.medium), modifier = Modifier.testTag("requests")) {
-        if (requests.isEmpty()) item {
+        if (requests.isEmpty() && videos.isEmpty()) item {
             EmptyContent(Icons.Outlined.TaskAlt, tr(Res.string.requests_empty), tr(Res.string.requests_empty_body))
         }
+        if (requests.isNotEmpty() && videos.isNotEmpty()) item { SectionTitle(tr(Res.string.requests_section_time)) }
         items(requests, key = { it.id }) { session ->
             RequestCard(session, data.client(session.clientId), state.submitting, onAccept = { onAccept(session) }, onReject = { onReject(session) },
                 onOpen = { onOpen(session.id) })
+        }
+        if (videos.isNotEmpty()) item { SectionTitle(tr(Res.string.requests_section_videos), Modifier.padding(top = Layout.small)) }
+        items(videos, key = { "video-" + it.mediaId }) { video ->
+            VideoCard(video, data.clients.find { it.id == video.clientId }, onOpenVideo?.let { open -> { open(video.mediaId) } })
+        }
+    }
+}
+
+/** A technique video waiting for a reply: who sent it, the chat caption (exercise and set) and when. */
+@Composable
+private fun VideoCard(video: PendingVideo, client: Client?, onOpen: (() -> Unit)?) {
+    val language = DateFormats.defaultLanguage()
+    WhiteCard(onClick = onOpen) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Layout.medium)) {
+            Portrait(client?.initials ?: "?", client?.userId, size = 44.dp)
+            Column(Modifier.weight(1f)) {
+                Text(client?.name.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                if (video.caption.isNotBlank()) Text(video.caption, style = MaterialTheme.typography.bodyMedium)
+                Text(DateFormats.date(video.sentAt.toLocalDateTime(TrainerZone).date, language, "EEE d MMM") + " · " +
+                    DateFormats.time(video.sentAt, TrainerZone.id, language),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconTile(Icons.Outlined.Videocam, TileTone.Attention)
+        }
+        if (onOpen != null) {
+            Spacer(Modifier.height(Layout.medium))
+            Button(onClick = onOpen, shape = Layout.pill, modifier = Modifier.fillMaxWidth().heightIn(min = Layout.target)) {
+                Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(Layout.small)); Text(tr(Res.string.video_watch_reply))
+            }
         }
     }
 }

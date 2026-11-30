@@ -117,6 +117,8 @@ data class TrainerDashboard(
     val now: Instant? = null,
     /** The trainer's private comment per session id. */
     val sessionComments: Map<String, String> = emptyMap(),
+    /** Technique videos waiting for the trainer's reply (counted in "Wymaga reakcji"). */
+    val pendingVideos: List<PendingVideo> = emptyList(),
 )
 
 enum class DemoScenario { Normal, Loading, Empty, Error, Offline, Denied }
@@ -157,6 +159,18 @@ interface TrainerRepository {
 
     /** Saves the trainer's private comment on a session; a blank [comment] removes it. */
     suspend fun saveSessionComment(sessionId: String, comment: String): TrainerDashboard = throw TrainerException(Failure.Save)
+
+    /**
+     * The trainee's logged workouts, newest first, each with the plan day it followed. [Failure.Denied] when the
+     * trainee has not shared their workout history.
+     */
+    suspend fun clientWorkouts(clientId: String): List<WorkoutResult> = throw TrainerException(Failure.Load)
+
+    /** The trainee's best results; [Failure.Denied] when not shared. */
+    suspend fun clientRecords(clientId: String): List<PersonalRecord> = throw TrainerException(Failure.Load)
+
+    /** The trainee's body measurements, newest first; [Failure.Denied] when not shared. */
+    suspend fun clientMeasurements(clientId: String): List<Measurement> = throw TrainerException(Failure.Load)
 
     /** B4: what the trainer needs to answer a booking or reschedule request. */
     suspend fun requestReview(id: String): RequestReview = throw TrainerException(Failure.Load)

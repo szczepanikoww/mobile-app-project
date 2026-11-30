@@ -238,6 +238,27 @@ class TrainerUiTest {
         } finally { store.clear() }
     }
 
+    @Test fun aWorkoutShowsPlanAndResultSideBySide() = runDesktopComposeUiTest(width = 390, height = 1400) {
+        val model = TrainerViewModel(DemoTrainerRepository(0))
+        val store = ViewModelStore().also { it.put("test", model) }
+        try {
+            setContent { TrainerApp(model) }
+            waitUntil { !model.state.value.loading }
+            model.navigate(Route.ClientDetail("c1"))
+            waitUntil { model.state.value.progress?.measurements is ProgressPart.Ready }
+            onNodeWithText("Historia").performScrollTo().assertExists()
+            onAllNodesWithText("Samodzielnie").onFirst().assertExists()
+            onNodeWithText("Pomiary").performScrollTo()
+            capture("client-history-pl")
+            model.navigate(Route.Workout("c1", "w1"))
+            waitForIdle()
+            onNodeWithText("Unoszenie bokiem").assertExists()
+            onAllNodesWithText("Spoza planu").onFirst().assertExists()
+            onAllNodesWithText("Poniżej planu").onFirst().assertExists()
+            capture("workout-detail-pl")
+        } finally { store.clear() }
+    }
+
     @Test fun clientInformationCanBeEditedAndUnknownHealthIsNotShownAsAbsent() = runDesktopComposeUiTest(width = 390, height = 844) {
         val model = TrainerViewModel(DemoTrainerRepository(0))
         val store = ViewModelStore().also { it.put("test", model) }
@@ -247,7 +268,7 @@ class TrainerUiTest {
             model.navigate(Route.ClientDetail("c1"))
             waitUntil { !model.state.value.informationLoading }
             onNodeWithText("Informacje").assertExists()
-            onNodeWithText("Waga").assertExists()
+            onAllNodesWithText("Waga").onFirst().assertExists() // also in Pomiary
             onNodeWithText("Kontuzje").assertExists()
             capture("client-information-pl")
             onNodeWithContentDescription("Edytuj informacje").performClick()

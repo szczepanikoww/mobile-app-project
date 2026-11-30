@@ -96,6 +96,19 @@ data class TrainerDashboardDto(
     val serverNow: ApiInstant,
     /** The trainer's private comment per session id (only sessions that have one). */
     val sessionComments: Map<String, String> = emptyMap(),
+    /** Technique videos clients sent in chat that the trainer has not answered yet, oldest first. */
+    val pendingVideos: List<PendingVideoDto> = emptyList(),
+)
+
+/** A client's technique video waiting for the trainer's reply ("Wymaga reakcji"). */
+@Serializable
+data class PendingVideoDto(
+    val mediaId: String,
+    /** Relationship id, like [ClientSummaryDto.id]. */
+    val clientId: String,
+    /** The chat caption, e.g. "Przysiad · seria 2/4 · 90 kg × 5". */
+    val caption: String,
+    val sentAt: ApiInstant,
 )
 
 @Serializable
@@ -489,11 +502,48 @@ data class WorkoutSetDto(
     val distanceMeters: Int? = null,
     val completedAt: ApiInstant? = null,
     val techniqueMediaId: String? = null,
+    /** The planned set this one was logged against; null for a set the client added. */
+    val plannedSetId: String? = null,
 )
 
 @Serializable
-data class WorkoutExerciseDto(val id: String, val exerciseId: String, val exerciseName: String, val sets: List<WorkoutSetDto>)
+data class WorkoutExerciseDto(
+    val id: String,
+    val exerciseId: String,
+    val exerciseName: String,
+    val sets: List<WorkoutSetDto>,
+    /** The planned exercise ([TargetExerciseDto.id]); null for an exercise the client added ("spoza planu"). */
+    val plannedExerciseId: String? = null,
+    val note: String? = null,
+)
 
+/** What the trainer planned for one set of the workout's plan day. */
+@Serializable
+data class TargetSetDto(
+    val id: String,
+    val type: String,
+    val repsMin: Int? = null,
+    val repsMax: Int? = null,
+    val weightGrams: Int? = null,
+    val durationSeconds: Int? = null,
+    val distanceMeters: Int? = null,
+    val rpe: Double? = null,
+)
+
+/** One exercise of the workout's plan day, as planned. */
+@Serializable
+data class TargetExerciseDto(
+    val id: String,
+    val exerciseId: String,
+    val exerciseName: String,
+    val sets: List<TargetSetDto>,
+    val note: String? = null,
+)
+
+/**
+ * A client's workout for the trainer: what was logged and, when it followed a plan, what that plan day asked for
+ * ([planned]), so the app can show plan and result side by side. The client may log less or differently.
+ */
 @Serializable
 data class WorkoutLogDto(
     val id: String,
@@ -503,6 +553,10 @@ data class WorkoutLogDto(
     val finishedAt: ApiInstant? = null,
     val sessionId: String? = null,
     val exercises: List<WorkoutExerciseDto>,
+    val note: String? = null,
+    val place: String? = null,
+    val planDayName: String? = null,
+    val planned: List<TargetExerciseDto> = emptyList(),
 )
 
 @Serializable
