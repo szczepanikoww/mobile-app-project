@@ -192,6 +192,7 @@ A map for anyone building or connecting a component. It describes the code as of
 | Plany: my plans, editor, library with "Od trenera" note/video | `TrainerPlans.kt`, `:shared:feature:workout-builder` | `trainer/plans`, `trainer/exercises` |
 | Profile: data, gallery, gyms, working hours | `feature/trainerprofile`, `app/photos/ProfileGallery.kt` | `trainer/profile`, `trainer/gyms`, `trainer/availability`, `v1/me/gallery` |
 | Chat and technique-video review | `feature/chat` (`TechniqueVideoRoute`) | `v1/conversations/...`, media endpoints |
+| Client payments: pay when booking (card, BLIK, Przelewy24; no cash), wallet, automatic refunds | `:shared:feature:client` (booking sheet, wallet), `pl.trainer.ui.ProviderPaymentSheet`, `androidApp/.../StripePaymentSheetHost.kt` | `v1/client/booking-requests` (`payNow`), `v1/client/charges/...`, `v1/webhooks/stripe`; see [docs/features/stripe-payments.md](docs/features/stripe-payments.md) |
 
 ### Rules learned the hard way
 
@@ -207,7 +208,16 @@ A map for anyone building or connecting a component. It describes the code as of
 - **Server**: `docker compose -f server/docker-compose.yml up -d`, then `./gradlew -Ptrainer.ui=false :server:run` (port 8080; `DB_URL` selects another database). Dev auth: `Bearer dev.<subject>`; demo subjects `demo-trainer`, `demo-client`.
 - **App against the server**: `"-Ptrainer.backend=local"` (in `gradle.properties` locally, do not commit it); the emulator reaches the computer at `10.0.2.2`. Sign in with `trener@example.com` or `klient@example.com` and any password of 8+ characters (dev auth checks none). Default without it: demo data.
 - **Tests**: `./gradlew :server:test` (Docker running; trainer API tests use Testcontainers), `:shared:desktopTest`, `:shared:app:desktopTest`, feature `desktopTest`s, `:androidApp:assembleDebug`. Desktop UI tests write screenshots to `shared/build/reports/screenshots/` — use them to check visuals. Known failing before the redesign: `GuestIntegrationTest` ×2 and `TrainerFinanceViewModelTest` (number formatting).
-- **Emulator**: if the app shows an empty screen while it still responds, force-stop and relaunch it (an emulator rendering glitch, seen on API 37). `adb shell uiautomator dump` shows what is on screen even then.
+- **Emulator**: if the app shows an empty screen while it still responds, force-stop and relaunch it (an emulator rendering glitch, seen on API 37). `adb shell uiautomator dump` shows what is on screen even then. If installs fail with "Broken pipe", cold-boot the emulator.
+
+### Deployment (AWS showcase)
+
+[docs/aws-setup-guide.md](docs/aws-setup-guide.md) and [docs/infrastructure-aws.md](docs/infrastructure-aws.md) describe it; the task definition is `server/aws/task-api.json` (image built from `server/Dockerfile`).
+
+- **Releasing `main`:** build and push the image, then force a new ECS deployment. The task runs with `TRAINER_PROFILE=local`, so Flyway migrates on start (as `trainer_owner`; the API connects as `trainer_app`), dev sign-in and the demo seed are on.
+- **Schema changes** need nothing else: a new `V<n>` migration runs on the next deployment, and `R__grants` covers new tables. A database migrated from a branch whose migration numbers differ from `main` (e.g. the old Stripe `V4`) fails Flyway validation and has to be recreated.
+- **New settings** go into the task definition, secrets into Parameter Store (never the repository); add them to the guide's environment table. Without `PAYMENT_PROVIDER` the server uses the fake provider, which confirms payments by itself, so every payment flow works without Stripe. Stripe test mode needs `PAYMENT_PROVIDER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` and a webhook to `<server>/v1/webhooks/stripe` (Stripe may require HTTPS).
+- **The app against a deployed server:** build with `"-Ptrainer.backend=http://<server address>"`.
 
 **Maintenance:** `AGENTS.md` is identical to `CLAUDE.md`. Update §10 when you change a module boundary, a shell or integration contract, a route, or a rule above.
 
