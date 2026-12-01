@@ -27,6 +27,16 @@ object MediaLimits {
     const val TECHNIQUE_VIDEO_MAX_DURATION_MS = DEMO_VIDEO_MAX_DURATION_MS
     const val TECHNIQUE_VIDEO_MAX_SIZE_BYTES = DEMO_VIDEO_MAX_SIZE_BYTES
 
+    /**
+     * Containers the apps offer and accept (decision V1, docs/plans/client-technique-video.md): MP4 only. The server
+     * reads the duration of MP4 files; other formats are not offered by the pickers.
+     */
+    val allowedContentTypes: Set<String> = setOf("video/mp4")
+
+    /** A video's preview frame (`PUT /v1/media/{id}/thumbnail`): one JPEG, at most this size. */
+    const val MAX_THUMBNAIL_BYTES = 512L * 1024
+    const val THUMBNAIL_CONTENT_TYPE = "image/jpeg"
+
     fun maxDurationMs(kind: MediaKind): Long = when (kind) {
         MediaKind.EXERCISE_DEMO -> DEMO_VIDEO_MAX_DURATION_MS
         MediaKind.TECHNIQUE_VIDEO -> TECHNIQUE_VIDEO_MAX_DURATION_MS
@@ -68,4 +78,6 @@ data class MediaStatusDto(
     val state: RemoteMediaState,
     /** A short-lived signed playback URL, present only when [state] is [RemoteMediaState.READY]. */
     val playbackUrl: String? = null,
+    /** The owner uploaded a preview frame: `GET /v1/media/{id}/thumbnail` returns it (same access as the video). */
+    val hasThumbnail: Boolean = false,
 )

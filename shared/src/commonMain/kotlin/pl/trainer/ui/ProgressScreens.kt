@@ -21,6 +21,14 @@ import androidx.compose.ui.unit.dp
 import kotlinx.datetime.toLocalDateTime
 import kotlin.math.roundToInt
 import kotlin.time.Instant
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import pl.trainerapp.feature.chat.VideoOpenContext
+import pl.trainerapp.feature.chat.rememberVideoThumbnail
 import pl.trainer.domain.*
 import pl.trainer.presentation.*
 import pl.trainer.resources.*
@@ -205,7 +213,15 @@ private fun SectionNote(text: String, modifier: Modifier = Modifier) =
  * and result set by set. Below-plan and skipped sets carry an icon and a word, never colour alone.
  */
 @Composable
-fun WorkoutDetailScreen(state: TrainerUiState, clientId: String, workoutId: String, onSession: (String) -> Unit, onOpenVideo: ((String) -> Unit)?) {
+fun WorkoutDetailScreen(
+    state: TrainerUiState,
+    clientId: String,
+    workoutId: String,
+    onSession: (String) -> Unit,
+    onOpenVideo: ((String) -> Unit)?,
+    /** Opens a set's video with the set's context (docs/plans/client-technique-video.md §5.2); falls back to [onOpenVideo]. */
+    onOpenWorkoutVideo: ((String, VideoOpenContext) -> Unit)? = null,
+) {
     val workout = (state.progress?.takeIf { it.clientId == clientId }?.workouts as? ProgressPart.Ready)?.items?.find { it.id == workoutId }
     if (workout == null) {
         Box(Modifier.padding(Layout.gutter)) { EmptyContent(Icons.Outlined.FitnessCenter, tr(Res.string.workout_missing), tr(Res.string.workout_missing_body)) }
@@ -244,7 +260,23 @@ fun WorkoutDetailScreen(state: TrainerUiState, clientId: String, workoutId: Stri
             }
         }
         workout.note?.let { NoteCard(it) }
-        comparison.exercises.forEach { ExerciseCard(it, language, onOpenVideo) }
+        val openVideo: ((String, VideoOpenContext) -> Unit)? = onOpenWorkoutVideo ?: onOpenVideo?.let { open -> { id, _ -> open(id) } }
+        comparison.exercises.forEach { row ->
+            ExerciseCard(row, language, openVideo?.let { open ->
+                { mediaId: String, set: LoggedSet ->
+                    val sets = row.logged?.sets.orEmpty()
+                    open(mediaId, VideoOpenContext(
+                        clientName = client?.name.orEmpty(),
+                        exerciseName = row.name,
+                        setNumber = sets.indexOfFirst { it.id == set.id } + 1,
+                        setCount = sets.size,
+                        weightGrams = set.weightGrams,
+                        reps = set.reps,
+                        at = workout.startedAt,
+                    ))
+                }
+            })
+        }
         Spacer(Modifier.height(Layout.padding))
     }
 }
@@ -268,7 +300,7 @@ private fun NoteCard(text: String) {
 }
 
 @Composable
-private fun ExerciseCard(row: ExerciseComparison, language: String, onOpenVideo: ((String) -> Unit)?) {
+private fun ExerciseCard(row: ExerciseComparison, language: String, onOpenVideo: ((String, LoggedSet) -> Unit)?) {
     WhiteCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Layout.small)) {
             Text(row.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
@@ -287,7 +319,9 @@ private fun ExerciseCard(row: ExerciseComparison, language: String, onOpenVideo:
         row.sets.forEach { set ->
             val kind = set.logged?.kind ?: set.planned?.kind ?: SetKind.Working
             val label = if (kind == SetKind.Warmup) tr(Res.string.set_warmup_short) else (++working).toString()
-            SetLine(label, if (row.outcome == ExerciseOutcome.Added) set.copy(outcome = SetOutcome.AsPlanned) else set, language, onOpenVideo)
+            // Read with the number shown on the row ("Nagranie serii 3, Przysiad").
+            SetLine(label, if (row.outcome == ExerciseOutcome.Added) set.copy(outcome = SetOutcome.AsPlanned) else set, language,
+                videoLabel = tr(Res.string.workout_video_of_set, label, row.name), onOpenVideo = onOpenVideo)
         }
         row.logged?.note?.let { Spacer(Modifier.height(Layout.tiny)); Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
@@ -295,7 +329,7 @@ private fun ExerciseCard(row: ExerciseComparison, language: String, onOpenVideo:
 
 /** One set: its number (or W for warm-up), the result and the plan, how it went, RPE and the video. */
 @Composable
-private fun SetLine(label: String, set: SetComparison, language: String, onOpenVideo: ((String) -> Unit)?) {
+private fun SetLine(label: String, set: SetComparison, language: String, videoLabel: String, onOpenVideo: ((String, LoggedSet) -> Unit)?) {
     val logged = set.logged
     val result = logged?.takeIf { it.done }?.let { setText(it.weightGrams, it.reps, it.durationSeconds, it.distanceMeters, language) }
     val plan = set.planned?.let { setText(it.weightGrams, it.repsMin, it.durationSeconds, it.distanceMeters, language, it.repsMax) }
@@ -326,9 +360,34 @@ private fun SetLine(label: String, set: SetComparison, language: String, onOpenV
         if (outcome != null) OutcomeTag(outcome.first, outcome.second, tint)
         else if (set.planned != null) Icon(Icons.Outlined.Check, tr(Res.string.outcome_as_planned), Modifier.size(18.dp), tint = AppColors.success)
         val video = logged?.videoId
-        if (video != null && onOpenVideo != null) IconButton(onClick = { onOpenVideo(video) }) {
-            Icon(Icons.Outlined.Videocam, tr(Res.string.workout_open_video), tint = AppColors.brandStrong)
-        } else if (video != null) Icon(Icons.Outlined.Videocam, tr(Res.string.workout_video), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (video != null && onOpenVideo != null) SetVideoButton(video, videoLabel) { onOpenVideo(video, logged) }
+        else if (video != null) Icon(Icons.Outlined.Videocam, tr(Res.string.workout_video), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * A set's technique video in the workout history: its preview frame (or a camera icon) as a 48 dp tap target, read
+ * as "Nagranie serii 3, Martwy ciąg". Playback happens on the review screen, only when the media is READY.
+ */
+@Composable
+private fun SetVideoButton(mediaId: String, label: String, onClick: () -> Unit) {
+    val thumbnail = rememberVideoThumbnail(mediaId)
+    val openLabel = tr(Res.string.workout_open_video)
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(AppColors.brandStrong.copy(alpha = 0.10f))
+            .clickable(role = Role.Button, onClickLabel = openLabel, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (thumbnail != null) {
+            Image(thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Icon(Icons.Outlined.PlayCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        } else {
+            Icon(Icons.Outlined.Videocam, contentDescription = null, tint = AppColors.brandStrong)
+        }
     }
 }
 

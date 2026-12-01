@@ -38,11 +38,19 @@ data class PickedVideo(
     val contentType: String = "video/mp4",
 )
 
-enum class VideoProblem { TOO_LONG, TOO_LARGE, EMPTY }
+enum class VideoProblem {
+    TOO_LONG,
+    TOO_LARGE,
+    EMPTY,
+
+    /** Not an MP4 file (decision V1): the server reads only MP4. */
+    UNSUPPORTED_FORMAT,
+}
 
 object VideoValidator {
     fun validate(video: PickedVideo, kind: MediaKind = MediaKind.EXERCISE_DEMO): VideoProblem? = when {
         video.sizeBytes <= 0 -> VideoProblem.EMPTY
+        video.contentType.substringBefore(';').trim().lowercase() !in MediaLimits.allowedContentTypes -> VideoProblem.UNSUPPORTED_FORMAT
         video.sizeBytes > MediaLimits.maxSizeBytes(kind) -> VideoProblem.TOO_LARGE
         (video.durationMs ?: 0) > MediaLimits.maxDurationMs(kind) -> VideoProblem.TOO_LONG
         else -> null

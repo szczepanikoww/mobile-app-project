@@ -259,6 +259,29 @@ class TrainerUiTest {
         } finally { store.clear() }
     }
 
+    @Test fun aSetWithAVideoOpensItWithTheSetContext() = runDesktopComposeUiTest(width = 390, height = 1400) {
+        val model = TrainerViewModel(DemoTrainerRepository(0))
+        val store = ViewModelStore().also { it.put("test", model) }
+        var opened: Pair<String, pl.trainerapp.feature.chat.VideoOpenContext>? = null
+        try {
+            setContent { TrainerApp(model, integrations = pl.trainer.ui.TrainerIntegrations(onOpenWorkoutVideo = { id, context -> opened = id to context })) }
+            waitUntil { !model.state.value.loading }
+            model.navigate(Route.ClientDetail("c1"))
+            waitUntil { model.state.value.progress?.workouts is ProgressPart.Ready }
+            model.navigate(Route.Workout("c1", "w2"))
+            waitForIdle()
+            // One 48 dp target per video, read as the set and the exercise.
+            onNodeWithContentDescription("Nagranie serii 3, Przysiad ze sztangą").performScrollTo().performClick()
+            capture("workout-detail-video-pl")
+            val (mediaId, context) = opened!!
+            kotlin.test.assertEquals("demo-video-1", mediaId)
+            kotlin.test.assertEquals(4, context.setNumber)
+            kotlin.test.assertEquals(5, context.setCount)
+            kotlin.test.assertEquals("Przysiad ze sztangą", context.exerciseName)
+            kotlin.test.assertEquals(92_000, context.weightGrams)
+        } finally { store.clear() }
+    }
+
     @Test fun clientInformationCanBeEditedAndUnknownHealthIsNotShownAsAbsent() = runDesktopComposeUiTest(width = 390, height = 844) {
         val model = TrainerViewModel(DemoTrainerRepository(0))
         val store = ViewModelStore().also { it.put("test", model) }

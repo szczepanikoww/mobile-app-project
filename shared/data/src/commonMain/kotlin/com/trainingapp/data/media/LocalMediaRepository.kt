@@ -105,6 +105,11 @@ class LocalMediaRepository(
     }
 
     private suspend fun upload(row: Media_asset) {
+        // Only the preview frame is left to send (READY rows are selected for nothing else).
+        if (row.state == MediaState.READY.name) {
+            sendThumbnail(row)
+            return
+        }
         val path = row.local_path
         if (path == null) {
             setState(row.id, MediaState.FAILED, 0f, null)
@@ -129,6 +134,8 @@ class LocalMediaRepository(
                 UploadResult.Uploaded -> setState(row.id, MediaState.PROCESSING, 1f, null)
             }
         }
+        // The server knows the media now, so its preview frame can follow.
+        sendThumbnail(row)
         val status = runCatching { remote.status(row.id) }.getOrNull() ?: return // stays PROCESSING; checked again later
         when (status.state) {
             RemoteMediaState.READY -> setState(row.id, MediaState.READY, 1f, status.playbackUrl)
@@ -138,11 +145,33 @@ class LocalMediaRepository(
         }
     }
 
+    /**
+     * Part of the same persistent job: a technique video's JPEG frame, so the trainer sees a preview. A failure never
+     * fails the video; an interrupted send is retried with the next [uploadPending] (also after process death).
+     */
+    private suspend fun sendThumbnail(row: Media_asset) {
+        val thumbnail = row.thumbnail_path ?: return
+        if (row.thumbnail_uploaded != THUMBNAIL_PENDING) return
+        val result = runCatching { remote.uploadThumbnail(row.id, MediaKind.valueOf(row.kind), thumbnail) }.getOrDefault(ThumbnailResult.Interrupted)
+        val flag = when (result) {
+            ThumbnailResult.Uploaded -> THUMBNAIL_SENT
+            ThumbnailResult.NotSent -> THUMBNAIL_GIVEN_UP
+            ThumbnailResult.Interrupted -> return
+        }
+        withContext(io) { queries.updateThumbnailUploaded(flag, row.id) }
+    }
+
     private suspend fun currentProgress(id: String): Float =
         withContext(io) { queries.selectMedia(id).executeAsOneOrNull()?.progress?.toFloat() ?: 0f }
 
     private suspend fun setState(id: String, state: MediaState, progress: Float, playbackUrl: String?) = withContext(io) {
         queries.updateMediaState(state.name, progress.toDouble(), playbackUrl, time.nowEpochMs(), id)
+    }
+
+    private companion object {
+        const val THUMBNAIL_PENDING = 0L
+        const val THUMBNAIL_SENT = 1L
+        const val THUMBNAIL_GIVEN_UP = 2L
     }
 
     private fun Media_asset.toAsset() = MediaAsset(

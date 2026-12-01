@@ -24,12 +24,14 @@ import com.trainingapp.server.db.attempt
 import com.trainingapp.server.db.savepoint
 import com.trainingapp.server.db.sqlState
 import com.trainingapp.server.identity.CurrentUser
+import com.trainingapp.server.media.MediaAssets
 import com.trainingapp.server.platform.IdempotencyKeys
 import com.trainingapp.server.scheduling.Sessions
 import kotlinx.serialization.builtins.ListSerializer
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.vendors.ForUpdateOption
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -275,6 +277,9 @@ class WorkoutSyncService(private val db: Db, private val training: TrainingServi
         val now = dbNow().toOffset()
         val rpe = set.rpe?.let { BigDecimal.valueOf(it).setScale(1, java.math.RoundingMode.HALF_UP) }
         val completedAt = set.completedAt?.toMicros()
+        // The set's technique video: kept only when the media is already on the server and is this client's own.
+        // A video still waiting for its upload session is linked later by its chat message (MessagingService.send).
+        val media = techniqueMedia(client, set.techniqueMediaId)
         fun write(it: org.jetbrains.exposed.v1.core.statements.UpdateBuilder<*>) {
             it[SetLogs.workoutExerciseId] = parentId
             it[SetLogs.workoutLogId] = parent[WorkoutExercises.workoutLogId]
@@ -288,6 +293,7 @@ class WorkoutSyncService(private val db: Db, private val training: TrainingServi
             it[SetLogs.durationSeconds] = set.durationSeconds
             it[SetLogs.distanceMeters] = set.distanceMeters
             it[SetLogs.completedAt] = completedAt?.toOffset()
+            if (media != null) it[SetLogs.techniqueMediaId] = media
             it[SetLogs.deletedAt] = null
             it[SetLogs.updatedAt] = now
         }
@@ -305,7 +311,8 @@ class WorkoutSyncService(private val db: Db, private val training: TrainingServi
             current.plannedSetId == set.plannedSetId && current.weightGrams == set.weightGrams && current.reps == set.reps &&
             sameDecimal(existing[SetLogs.rpe], rpe) &&
             current.durationSeconds == set.durationSeconds && current.distanceMeters == set.distanceMeters &&
-            current.completedAt == completedAt && current.deletedAt == null
+            current.completedAt == completedAt && current.deletedAt == null &&
+            (media == null || existing[SetLogs.techniqueMediaId] == media)
         if (same) return SyncResultDto(op.operationId, SyncOutcome.DUPLICATE, revision = current.revision)
         if (current.revision > op.baseRevision) return SyncResultDto(op.operationId, SyncOutcome.CONFLICT, revision = current.revision, serverSet = current)
         SetLogs.update({ (SetLogs.id eq id) and (SetLogs.revision eq current.revision) }) {
@@ -345,6 +352,15 @@ class WorkoutSyncService(private val db: Db, private val training: TrainingServi
         if (WorkoutLogs.selectAll().where { (WorkoutLogs.id eq logId) and (WorkoutLogs.clientId eq client.id) }.none()) {
             throw Rejected("workout log not synced")
         }
+    }
+
+    /** A media id the client may put on a set: its own technique video, not deleted. Null otherwise (never an FK failure). */
+    private fun JdbcTransaction.techniqueMedia(client: CurrentUser, mediaId: String?): Uuid? {
+        val id = mediaId?.let { runCatching { Uuid.parse(it) }.getOrNull() } ?: return null
+        val ok = MediaAssets.selectAll().where {
+            (MediaAssets.id eq id) and (MediaAssets.ownerUserId eq client.id) and (MediaAssets.kind eq "TECHNIQUE_VIDEO") and MediaAssets.deletedAt.isNull()
+        }.any()
+        return id.takeIf { ok }
     }
 
     private fun sameDecimal(a: BigDecimal?, b: BigDecimal?) = if (a == null || b == null) a == b else a.compareTo(b) == 0

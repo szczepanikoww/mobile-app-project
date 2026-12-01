@@ -74,6 +74,7 @@ import pl.trainerapp.core.designsystem.Spacing
 import pl.trainerapp.feature.chat.NoTechniqueVideoCard
 import pl.trainerapp.feature.chat.TechniqueVideoCard
 import pl.trainerapp.feature.chat.TechniqueVideoRoute
+import pl.trainerapp.feature.chat.VideoOpenContext
 import pl.trainerapp.feature.chat.model.ChatRole
 import pl.trainerapp.feature.chat.TrainerChatListRoute
 import pl.trainerapp.feature.chat.TrainerChatRoute
@@ -97,6 +98,8 @@ class TrainerShellLinks(
     val onOpenProfile: () -> Unit,
     val onOpenVideo: (mediaId: String) -> Unit = {},
     val videoClosed: androidx.compose.runtime.State<Int> = androidx.compose.runtime.mutableIntStateOf(0),
+    /** A set's video from the workout history, with the set's context for when the chat message cannot be found. */
+    val onOpenWorkoutVideo: (mediaId: String, context: VideoOpenContext) -> Unit = { mediaId, _ -> onOpenVideo(mediaId) },
 )
 
 /**
@@ -134,6 +137,9 @@ fun TrainerShell(
     LaunchedEffect(photoUpload) { photoMessages[photoUpload]?.let { snackbarHostState.showSnackbar(it) } }
 
     val videoClosed = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    // The workout context of videos opened from the history, by media id. The route key stays "video:<id>"; after
+    // process death the context is gone and the screen falls back to the chat lookup.
+    val videoContexts = remember { androidx.compose.runtime.mutableStateMapOf<String, VideoOpenContext>() }
     val push: (TrainerRoute) -> Unit = { routeKeys = ArrayList(routeKeys + it.key) }
     val pop: () -> Unit = {
         if (routeKeys.lastOrNull()?.let(TrainerRoute::fromKey) is TrainerRoute.TechniqueVideo) videoClosed.intValue++
@@ -143,7 +149,11 @@ fun TrainerShell(
     val showingTrainerFeature = trainerFeature != null && selected != TrainerDestination.Plans
     val links = remember {
         TrainerShellLinks(onOpenChats = { push(TrainerRoute.Chats) }, onOpenChat = { push(TrainerRoute.Chat(it)) }, onOpenProfile = { push(TrainerRoute.Profile) },
-            onOpenVideo = { push(TrainerRoute.TechniqueVideo(it)) }, videoClosed = videoClosed)
+            onOpenVideo = { push(TrainerRoute.TechniqueVideo(it)) }, videoClosed = videoClosed,
+            onOpenWorkoutVideo = { mediaId, context ->
+                videoContexts[mediaId] = context
+                push(TrainerRoute.TechniqueVideo(mediaId))
+            })
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -215,6 +225,7 @@ fun TrainerShell(
                                 scope.launch { snackbarHostState.showSnackbar(videoReviewed) }
                             },
                             videoCard = videoCard,
+                            context = videoContexts[route.mediaId],
                         )
                         TrainerRoute.Profile -> TrainerProfileRoute(
                             repository = repositories.profile,

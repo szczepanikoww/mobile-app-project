@@ -36,6 +36,7 @@ import io.ktor.server.auth.authenticate
 import io.ktor.server.plugins.ratelimit.RateLimitName
 import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.request.acceptLanguage
+import io.ktor.server.request.contentType
 import io.ktor.server.request.receive
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.request.receiveText
@@ -336,6 +337,17 @@ fun Route.mediaRoutes(s: Services) {
             call.respond(HttpStatusCode.NoContent)
         }
         get("/v1/media/{id}") { call.respond(s.media.status(call.currentUser(s.identity), call.pathUuid("id", "media"))) }
+        put("/v1/media/{id}/thumbnail") {
+            val type = call.request.contentType().withoutParameters()
+            if (type != ContentType.Image.JPEG) throw invalid("contentType")
+            s.media.putThumbnail(call.currentUser(s.identity), call.pathUuid("id", "media"), call.receiveChannel().toInputStream())
+            call.respond(HttpStatusCode.NoContent)
+        }
+        get("/v1/media/{id}/thumbnail") {
+            val bytes = s.media.thumbnail(call.currentUser(s.identity), call.pathUuid("id", "media"))
+            call.response.header(HttpHeaders.CacheControl, "private, max-age=300")
+            call.respondBytes(bytes, ContentType.Image.JPEG)
+        }
     }
     get("/v1/media/{id}/content") {
         val expires = call.request.queryParameters["exp"]?.toLongOrNull() ?: throw notFound("media")

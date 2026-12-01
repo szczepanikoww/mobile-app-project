@@ -26,6 +26,7 @@ import pl.trainer.ui.TrainerIntegrations
 import pl.trainerapp.core.designsystem.AppTheme
 import pl.trainerapp.feature.chat.ChatMediaSource
 import pl.trainerapp.feature.chat.TechniqueVideoCard
+import pl.trainerapp.feature.chat.rememberVideoThumbnail
 import pl.trainerapp.feature.chat.data.DemoChatStore
 import pl.trainerapp.feature.chat.data.DemoTrainerChatsRepository
 import pl.trainerapp.feature.chat.data.RemoteTrainerChatsRepository
@@ -54,9 +55,13 @@ data class WorkoutNavigationActions(
     val onOpenDraft: (draftId: String) -> Unit = {},
 )
 
-/** The technique video in A5: the workout builder's media card labelled as a technique recording, playable only when READY. */
+/**
+ * The technique video in A5: the workout builder's media card labelled as a technique recording, playable only when
+ * READY. The preview frame is the local file on the recording device, otherwise the server's copy (the trainer).
+ */
 internal val AppTechniqueVideoCard: TechniqueVideoCard = { asset, durationMs, onRetry ->
-    DemoVideoCard(thumbnailPath = asset?.thumbnailPath, durationMs = durationMs, asset = asset, onRetry = onRetry, technique = true)
+    val remoteFrame = if (asset?.thumbnailPath == null) rememberVideoThumbnail(asset?.id) else null
+    DemoVideoCard(thumbnailPath = asset?.thumbnailPath, durationMs = durationMs, asset = asset, onRetry = onRetry, technique = true, thumbnail = remoteFrame)
 }
 
 /**
@@ -127,6 +132,7 @@ fun TrainerShell(actions: WorkoutNavigationActions) {
                         onOpenChat = links.onOpenChat,
                         onOpenProfile = links.onOpenProfile,
                         onOpenVideo = links.onOpenVideo,
+                        onOpenWorkoutVideo = links.onOpenWorkoutVideo,
                         videoClosed = links.videoClosed.value,
                         planSection = { target ->
                             TrainerPlanSection(

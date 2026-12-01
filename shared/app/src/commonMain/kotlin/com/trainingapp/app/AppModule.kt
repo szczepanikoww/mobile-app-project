@@ -102,6 +102,7 @@ import pl.trainerapp.feature.chat.data.remote.rebaseUrl
 import com.trainingapp.app.remote.media.ApiClientChatServer
 import com.trainingapp.app.remote.media.RemoteClientMediaRemoteDataSource
 import com.trainingapp.app.remote.media.RemoteTechniqueVideoOutbox
+import com.trainingapp.data.media.TechniquePostStore
 import pl.trainerapp.feature.chat.model.ChatRole
 import pl.trainerapp.feature.chat.model.MediaRef
 import com.trainingapp.feature.workoutlogging.rest.RestTimerNotifier
@@ -194,6 +195,7 @@ private class RemoteCurrentClient(private val auth: AuthRepository, private val 
     override val clientId: String get() = session?.userId.orEmpty()
     override val firstName: String get() = session?.displayName?.substringBefore(' ').orEmpty()
     override val trainerRelationshipId: String get() = context.relationshipId.orEmpty()
+    override val hasNoTrainer: Boolean get() = context.hasNoTrainer.value
 }
 
 /** The client's own name, saved through [auth]; the session (and so the shell's header) updates on success. */
@@ -397,6 +399,9 @@ private class TrainerMediaRouting(private val server: MediaRemoteDataSource, pri
         (if (request.kind == MediaKind.EXERCISE_DEMO) server else other).upload(request, localPath, onProgress)
 
     override suspend fun status(mediaId: String): MediaStatusDto? = server.status(mediaId) ?: other.status(mediaId)
+
+    override suspend fun uploadThumbnail(mediaId: String, kind: MediaKind, jpegPath: String) =
+        (if (kind == MediaKind.EXERCISE_DEMO) server else other).uploadThumbnail(mediaId, kind, jpegPath)
 }
 
 /** Synthetic history so the progress view is not empty in the demo. Runs once per device. */
@@ -494,7 +499,10 @@ fun remoteModule(
             remote = RemoteChatMediaSource({ server.mediaStatus(it) }, rebase = { rebaseUrl(it, baseUrl) }),
         )
     }
-    single<TechniqueVideoOutbox> { RemoteTechniqueVideoOutbox(get(), get(), get(AppScope)) }
+    // Technique-video chat posts wait in the device database, so a video recorded offline is posted after a restart.
+    single { TechniquePostStore(get(), io) }
+    single { RemoteTechniqueVideoOutbox(get(), get(), get()) }
+    single<TechniqueVideoOutbox> { get<RemoteTechniqueVideoOutbox>() }
     single<MediaRemoteDataSource> {
         TrainerMediaRouting(RemoteMediaRemoteDataSource(get()), RemoteClientMediaRemoteDataSource(get(), get(), baseUrl))
     }
@@ -546,6 +554,15 @@ private fun startWorkoutSync(koin: org.koin.core.Koin) {
     }
 }
 
+/** Posts queued technique videos on start, when the network returns and when their upload moves on. */
+private fun startTechniquePosts(koin: org.koin.core.Koin) {
+    koin.get<RemoteTechniqueVideoOutbox>().start(
+        koin.get<CoroutineScope>(AppScope),
+        koin.get<NetworkMonitor>().isOnline,
+        koin.get<MediaRepository>().observeAll(),
+    )
+}
+
 /** Keeps the client's trainer relationship (chat, technique videos) in step with the signed-in session. */
 private fun startClientContextSync(koin: org.koin.core.Koin) {
     val context = koin.get<RemoteClientContext>()
@@ -571,6 +588,7 @@ fun initKoin(platform: AppPlatform, platformDeclaration: KoinAppDeclaration = {}
     } else {
         startWorkoutSync(it.koin)
         startClientContextSync(it.koin)
+        startTechniquePosts(it.koin)
         startClientRefresh(it.koin)
         if (platform.identity is IdentityConfig.Firebase) revalidateRestoredSession(it.koin)
     }

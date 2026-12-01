@@ -68,7 +68,14 @@ sealed interface FormVideo {
     data class Existing(val mediaId: String, val asset: MediaAsset?) : FormVideo
 }
 
-enum class VideoMessage { TOO_LONG, TOO_LARGE, UNREADABLE }
+enum class VideoMessage { TOO_LONG, TOO_LARGE, UNREADABLE, UNSUPPORTED_FORMAT }
+
+private fun VideoProblem.toMessage() = when (this) {
+    VideoProblem.TOO_LONG -> VideoMessage.TOO_LONG
+    VideoProblem.TOO_LARGE -> VideoMessage.TOO_LARGE
+    VideoProblem.EMPTY -> VideoMessage.UNREADABLE
+    VideoProblem.UNSUPPORTED_FORMAT -> VideoMessage.UNSUPPORTED_FORMAT
+}
 
 sealed interface ExerciseFormEffect {
     data class Saved(val exerciseId: String) : ExerciseFormEffect
@@ -177,7 +184,7 @@ class ExerciseFormViewModel(
                 _state.update { it.copy(video = FormVideo.New(result.video), videoMessage = null) }
             }
             is VideoPickResult.Rejected -> _state.update {
-                it.copy(videoMessage = if (result.problem == VideoProblem.TOO_LONG) VideoMessage.TOO_LONG else VideoMessage.TOO_LARGE)
+                it.copy(videoMessage = result.problem.toMessage())
             }
             VideoPickResult.Unreadable -> _state.update { it.copy(videoMessage = VideoMessage.UNREADABLE) }
             VideoPickResult.Cancelled -> Unit
@@ -237,7 +244,7 @@ class ExerciseFormViewModel(
                 SaveExerciseResult.NotOwner -> _state.update { it.copy(saving = false, notOwner = true) }
                 SaveExerciseResult.NotFound -> _state.update { it.copy(saving = false, notFound = true) }
                 is SaveExerciseResult.VideoInvalid -> _state.update {
-                    it.copy(saving = false, videoMessage = if (result.problem == VideoProblem.TOO_LONG) VideoMessage.TOO_LONG else VideoMessage.TOO_LARGE)
+                    it.copy(saving = false, videoMessage = result.problem.toMessage())
                 }
             }
         }

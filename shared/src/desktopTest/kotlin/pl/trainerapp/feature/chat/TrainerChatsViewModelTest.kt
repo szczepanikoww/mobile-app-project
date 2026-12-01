@@ -237,4 +237,30 @@ class TrainerChatsViewModelTest {
         advanceUntilIdle()
         assertTrue(store.pendingReviews().isEmpty())
     }
+
+    @Test
+    fun `a video opened from the workout history plays with the workout context when the chat lookup finds nothing`() = runTest {
+        val store = DemoChatStore()
+        val asset = DemoChatMedia.fixtures.getValue("m1").copy(id = "m-history")
+        val context = VideoOpenContext("Ania Kruk", "Martwy ciąg", setNumber = 3, setCount = 4, weightGrams = 110_000, reps = 5)
+        val review = TechniqueVideoViewModel("m-history", ChatRole.Trainer, store, repo(store), FakeMedia(mapOf("m-history" to asset)), context)
+        advanceUntilIdle()
+
+        val state = review.state.value
+        assertEquals(ReviewStatus.Content, state.status)
+        assertTrue(state.fromWorkout)
+        assertEquals("Ania Kruk", state.clientName)
+        assertEquals(MediaRef("m-history", "Martwy ciąg", 3, 4, 110_000, 5), state.message?.attachment)
+        assertEquals("m-history", state.asset?.id)
+        // No reply from here: the chat message is not on this screen.
+        review.onReplyChange("Dobrze")
+        review.sendReply()
+        advanceUntilIdle()
+        assertFalse(review.state.value.replied)
+
+        // Without the context it stays "not found", as before.
+        val plain = TechniqueVideoViewModel("m-history", ChatRole.Trainer, store, repo(store), FakeMedia())
+        advanceUntilIdle()
+        assertEquals(ReviewStatus.NotFound, plain.state.value.status)
+    }
 }

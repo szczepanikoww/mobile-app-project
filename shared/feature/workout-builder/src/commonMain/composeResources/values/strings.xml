@@ -348,6 +348,7 @@
     <string name="video_retry">Ponów wysyłanie</string>
     <string name="video_error_too_long">Wideo jest dłuższe niż 60 sekund. Skróć je i spróbuj ponownie.</string>
     <string name="video_error_too_large">Plik wideo jest większy niż 100 MB.</string>
+    <string name="video_error_format">Ten format nie jest obsługiwany. Wybierz plik MP4.</string>
     <string name="video_error_unreadable">Nie udało się odczytać tego pliku wideo.</string>
     <string name="video_play">Odtwórz wideo wzorcowe</string>
     <!-- Nagranie techniki podopiecznego (czat, ocena techniki) -->

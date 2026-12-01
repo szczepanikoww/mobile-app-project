@@ -67,6 +67,9 @@ private val VideoShape = RoundedCornerShape(24.dp) // AppShapes.featureCard
  *
  * [asset] is `null` for a video picked in the form but not saved yet. With [technique] the card shows a trainee's
  * technique recording (chat, review), labelled as such instead of "Wideo wzorcowe".
+ *
+ * [thumbnail] is a preview frame loaded elsewhere (the trainer's copy from the server); [thumbnailPath] a file on this
+ * device. A frame shown before READY carries the state over it, so it never looks playable early.
  */
 @Composable
 fun DemoVideoCard(
@@ -76,9 +79,11 @@ fun DemoVideoCard(
     modifier: Modifier = Modifier,
     onRetry: (() -> Unit)? = null,
     technique: Boolean = false,
+    thumbnail: ImageBitmap? = null,
 ) {
     val colors = AppTheme.colors
-    val thumbnail by produceState<ImageBitmap?>(null, thumbnailPath) { value = thumbnailPath?.let { loadLocalImage(it) } }
+    val localThumbnail by produceState<ImageBitmap?>(null, thumbnailPath) { value = thumbnailPath?.let { loadLocalImage(it) } }
+    val frame = localThumbnail ?: thumbnail
     var playing by rememberSaveable(asset?.id) { mutableStateOf(false) }
     val playbackUrl = if (asset != null && asset.state == MediaState.READY) asset.playbackUrl else null
 
@@ -93,7 +98,20 @@ fun DemoVideoCard(
             if (playing && playbackUrl != null) {
                 DemoVideoPlayer(playbackUrl, Modifier.fillMaxSize())
             } else {
-                thumbnail?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                frame?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                if (frame != null && asset != null && playbackUrl == null) {
+                    // Not playable yet: the state sits over the frame.
+                    Text(
+                        stateLabel(asset),
+                        style = AppTheme.type.label,
+                        color = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.6f))
+                            .padding(horizontal = Spacing.m, vertical = Spacing.xs),
+                    )
+                }
                 StatusChip(
                     stringResource(if (technique) Res.string.video_technique_title else Res.string.video_title),
                     icon = Icons.Outlined.Videocam,
@@ -131,6 +149,14 @@ fun DemoVideoCard(
         }
         VideoStatus(asset, onRetry)
     }
+}
+
+@Composable
+private fun stateLabel(asset: MediaAsset): String = when (asset.state) {
+    MediaState.QUEUED -> stringResource(Res.string.video_state_queued)
+    MediaState.UPLOADING -> stringResource(Res.string.video_state_uploading, "${(asset.progress * 100).roundToInt()}%")
+    MediaState.PROCESSING, MediaState.READY -> stringResource(Res.string.video_state_processing)
+    MediaState.FAILED -> stringResource(Res.string.video_state_failed)
 }
 
 @Composable

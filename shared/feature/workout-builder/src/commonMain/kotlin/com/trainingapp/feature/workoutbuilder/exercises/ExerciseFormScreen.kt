@@ -16,6 +16,7 @@ import com.trainingapp.feature.workoutbuilder.media.VideoPickResult
 import com.trainingapp.feature.workoutbuilder.media.VideoPickerLauncher
 import com.trainingapp.feature.workoutbuilder.media.rememberVideoPicker
 import com.trainingapp.feature.workoutbuilder.resources.video_change
+import com.trainingapp.feature.workoutbuilder.resources.video_error_format
 import com.trainingapp.feature.workoutbuilder.resources.video_error_too_large
 import com.trainingapp.feature.workoutbuilder.resources.video_error_too_long
 import com.trainingapp.feature.workoutbuilder.resources.video_error_unreadable
@@ -414,6 +415,7 @@ private fun DemoVideoSection(
                         VideoMessage.TOO_LONG -> Res.string.video_error_too_long
                         VideoMessage.TOO_LARGE -> Res.string.video_error_too_large
                         VideoMessage.UNREADABLE -> Res.string.video_error_unreadable
+                        VideoMessage.UNSUPPORTED_FORMAT -> Res.string.video_error_format
                     },
                 ),
                 tone = MessageTone.Error,

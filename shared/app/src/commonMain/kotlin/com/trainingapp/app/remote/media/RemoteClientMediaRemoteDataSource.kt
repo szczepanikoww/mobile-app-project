@@ -2,10 +2,12 @@ package com.trainingapp.app.remote.media
 
 import com.trainingapp.contract.media.CreateUploadSessionRequest
 import com.trainingapp.contract.media.MediaKind
+import com.trainingapp.contract.media.MediaLimits
 import com.trainingapp.contract.media.MediaStatusDto
 import com.trainingapp.contract.media.RemoteMediaState
 import com.trainingapp.contract.media.UploadSessionDto
 import com.trainingapp.data.media.MediaRemoteDataSource
+import com.trainingapp.data.media.ThumbnailResult
 import com.trainingapp.data.media.UploadResult
 import com.trainingapp.data.remote.ApiClient
 import com.trainingapp.data.remote.ApiHttpException
@@ -113,6 +115,34 @@ class RemoteClientMediaRemoteDataSource(
             delay(statusDelayMs)
         }
         return null
+    }
+
+    /**
+     * `PUT v1/media/{id}/thumbnail` with the JPEG frame the picker made. Only technique videos (the client API); a
+     * missing or oversized file and a refusal are [ThumbnailResult.NotSent], so the trainer sees the placeholder.
+     */
+    override suspend fun uploadThumbnail(mediaId: String, kind: MediaKind, jpegPath: String): ThumbnailResult {
+        if (kind != MediaKind.TECHNIQUE_VIDEO) return ThumbnailResult.NotSent
+        val bytes = try {
+            readBytes(jpegPath)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return ThumbnailResult.NotSent
+        }
+        if (bytes.isEmpty() || bytes.size > MediaLimits.MAX_THUMBNAIL_BYTES) return ThumbnailResult.NotSent
+        return try {
+            api.raw(HttpMethod.Put, "v1/media/$mediaId/thumbnail") {
+                setBody(ByteArrayContent(bytes, ContentType.Image.JPEG))
+            }
+            ThumbnailResult.Uploaded
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiHttpException) {
+            if (e.status == 401 || e.status == 408 || e.status == 429 || e.status >= 500) ThumbnailResult.Interrupted else ThumbnailResult.NotSent
+        } catch (e: Exception) {
+            ThumbnailResult.Interrupted
+        }
     }
 
     /** Sends bytes `[offset, end)` and returns the offset the server now has. */

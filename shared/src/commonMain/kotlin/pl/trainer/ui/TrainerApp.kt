@@ -206,7 +206,7 @@ private fun TrainerRouteContent(state: TrainerUiState, model: TrainerViewModel, 
                 onRetryProgress = { model.loadProgress(client.id) })
         }
         is Route.Workout -> WorkoutDetailScreen(state, route.clientId, route.workoutId, onSession = model::openSessionById,
-            onOpenVideo = integrations.onOpenVideo)
+            onOpenVideo = integrations.onOpenVideo, onOpenWorkoutVideo = integrations.onOpenWorkoutVideo)
         is Route.SessionEditor -> SessionEditorScreen(state, route, model::saveTimeForEditor, model::clearActionFailure)
         is Route.ClientInformationEditor -> ClientInformationEditor(state, route.clientId, onRetry = { model.loadClientInformation(route.clientId) },
             onSave = { birth, weight, height, goal, injuries, limitations -> model.saveClientInformation(route.clientId, birth, weight, height, goal, injuries, limitations) })

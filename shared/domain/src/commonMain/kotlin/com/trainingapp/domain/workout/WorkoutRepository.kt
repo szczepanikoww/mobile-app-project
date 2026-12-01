@@ -60,6 +60,12 @@ interface CurrentClient {
     val firstName: String
     /** The trainer–client relationship whose conversation receives technique videos. */
     val trainerRelationshipId: String
+
+    /**
+     * The server said this client has no trainer: technique videos have nowhere to go. `false` while it is unknown
+     * (offline, not asked yet), so the client can still record and the video waits.
+     */
+    val hasNoTrainer: Boolean get() = false
 }
 
 /** What a technique video shows: the exercise and the set it was recorded for. */
@@ -71,11 +77,16 @@ data class TechniqueVideoContext(
     val setCount: Int,
     val weightGrams: Int?,
     val reps: Int?,
+    /** The set the video was recorded for; sent with the chat message so the server can link it. */
+    val setLogId: String? = null,
 )
 
 /**
  * Sends a technique video to the trainer's conversation. The chat lives in the Android app; a platform without chat
  * gets [None], and the video stays linked to its set.
+ *
+ * [send] returns `true` only when the server accepted the message. `false` means it is kept and sent later (the remote
+ * outbox stores it on the device first, so it survives process death) or that there is no chat to send it to.
  */
 fun interface TechniqueVideoOutbox {
     suspend fun send(relationshipId: String, mediaId: String, context: TechniqueVideoContext): Boolean

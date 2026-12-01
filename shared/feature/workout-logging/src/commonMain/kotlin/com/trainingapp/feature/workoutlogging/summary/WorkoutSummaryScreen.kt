@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -229,6 +230,15 @@ private fun ExerciseRow(state: WorkoutSummaryUiState, exercise: ExerciseSummary)
             exercise.maxRpe?.let { stringResource(Res.string.summary_rpe, SetInput.formatRpe(it, LocaleFormats.decimalSeparator(lang))) },
         )
         if (details.isNotEmpty()) Text(details.joinToString(" · "), style = AppTheme.type.compactBody, color = colors.textSecondary)
+        // What the trainer will see: the sets that carry a technique video.
+        val videoSets = state.log?.exercise(exercise.entryId)?.sets.orEmpty()
+            .mapIndexedNotNull { index, set -> (index + 1).takeIf { set.techniqueMediaId != null } }
+        if (videoSets.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Videocam, contentDescription = null, tint = colors.brandStrong, modifier = Modifier.size(18.dp))
+                Text(stringResource(Res.string.summary_videos, videoSets.joinToString(", ")), style = AppTheme.type.compactBody, color = colors.textSecondary)
+            }
+        }
     }
 }
 
