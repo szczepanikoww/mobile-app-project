@@ -133,12 +133,37 @@ class MediaService(
 
     /** Owner or the other party of the relationship; demo videos for any signed-in user. READY → signed link. */
     suspend fun status(user: CurrentUser, id: Uuid): MediaStatusDto = db.tx {
-        val row = MediaAssets.selectAll().where { (MediaAssets.id eq id) and MediaAssets.deletedAt.isNull() }.singleOrNull() ?: throw notFound("media")
-        val allowed = row[MediaAssets.ownerUserId] == user.id || row[MediaAssets.kind] == "EXERCISE_DEMO" ||
-            row[MediaAssets.relationshipId]?.let { relId -> with(identity) { relationship(relId) }?.let { it.clientId == user.id || it.trainerId == user.id } } == true
-        if (!allowed) throw notFound("media", DeniedSubject("media", id, row[MediaAssets.relationshipId]))
+        val row = readable(user, id)
         val state = RemoteMediaState.valueOf(row[MediaAssets.state])
-        MediaStatusDto(id.toString(), state, playbackUrl = if (state == RemoteMediaState.READY) signedUrl(id, dbNow().epochSeconds + config.playbackTtlSeconds) else null)
+        MediaStatusDto(
+            id.toString(),
+            state,
+            playbackUrl = if (state == RemoteMediaState.READY) signedUrl(id, dbNow().epochSeconds + config.playbackTtlSeconds) else null,
+            hasThumbnail = row[MediaAssets.thumbnailKey] != null,
+        )
+    }
+
+    /**
+     * `PUT /v1/media/{id}/thumbnail`: the owner's preview frame, one JPEG of at most [MediaLimits.MAX_THUMBNAIL_BYTES].
+     * Sending it again replaces it. It may arrive before the video is READY; the apps label it with the state.
+     */
+    suspend fun putThumbnail(user: CurrentUser, id: Uuid, body: InputStream) {
+        val row = db.tx { owned(user, id) }
+        if (row[MediaAssets.deletedAt] != null) throw notFound("media")
+        val bytes = body.readNBytes((MediaLimits.MAX_THUMBNAIL_BYTES + 1).toInt())
+        if (bytes.isEmpty() || bytes.size > MediaLimits.MAX_THUMBNAIL_BYTES) throw invalid("thumbnail")
+        // JPEG starts with FF D8 FF; anything else is refused, whatever the declared type.
+        if (bytes.size < 3 || bytes[0] != 0xFF.toByte() || bytes[1] != 0xD8.toByte() || bytes[2] != 0xFF.toByte()) throw invalid("contentType")
+        val key = "thumbs/$id.jpg"
+        storage.delete(key)
+        storage.append(key, 0, bytes.inputStream(), MediaLimits.MAX_THUMBNAIL_BYTES)
+        db.tx { MediaAssets.update({ MediaAssets.id eq id }) { it[thumbnailKey] = key } }
+    }
+
+    /** The preview frame, with the same access rule as the video; `404` when there is none. Private: never logged. */
+    suspend fun thumbnail(user: CurrentUser, id: Uuid): ByteArray {
+        val key = db.tx { readable(user, id)[MediaAssets.thumbnailKey] } ?: throw notFound("thumbnail")
+        return storage.read(key, MediaLimits.MAX_THUMBNAIL_BYTES.toInt()) ?: throw notFound("thumbnail")
     }
 
     /** Resolves a signed playback link (no token: the player fetches it directly). Null when invalid or expired. */
@@ -201,6 +226,7 @@ class MediaService(
         }
         for ((id, key) in expired) {
             storage.delete(key)
+            storage.delete("thumbs/$id.jpg")
             db.tx { MediaAssets.update({ MediaAssets.id eq id }) { it[deletedAt] = dbNow().toOffset() } }
         }
     }
@@ -210,6 +236,15 @@ class MediaService(
     private fun org.jetbrains.exposed.v1.jdbc.JdbcTransaction.owned(user: CurrentUser, id: Uuid): ResultRow {
         val row = MediaAssets.selectAll().where { MediaAssets.id eq id }.singleOrNull() ?: throw notFound("media")
         if (row[MediaAssets.ownerUserId] != user.id) throw notFound("media", DeniedSubject("media", id, row[MediaAssets.relationshipId]))
+        return row
+    }
+
+    /** Owner or the other party of the relationship; demo videos for any signed-in user. Others get `404`. */
+    private fun org.jetbrains.exposed.v1.jdbc.JdbcTransaction.readable(user: CurrentUser, id: Uuid): ResultRow {
+        val row = MediaAssets.selectAll().where { (MediaAssets.id eq id) and MediaAssets.deletedAt.isNull() }.singleOrNull() ?: throw notFound("media")
+        val allowed = row[MediaAssets.ownerUserId] == user.id || row[MediaAssets.kind] == "EXERCISE_DEMO" ||
+            row[MediaAssets.relationshipId]?.let { relId -> with(identity) { relationship(relId) }?.let { it.clientId == user.id || it.trainerId == user.id } } == true
+        if (!allowed) throw notFound("media", DeniedSubject("media", id, row[MediaAssets.relationshipId]))
         return row
     }
 

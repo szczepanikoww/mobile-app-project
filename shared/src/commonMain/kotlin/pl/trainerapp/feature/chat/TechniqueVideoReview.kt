@@ -61,6 +61,7 @@ import pl.trainerapp.core.designsystem.ScreenLoading
 import pl.trainerapp.core.format.formatListWhen
 import pl.trainerapp.feature.chat.data.remote.VideoReviewStore
 import pl.trainerapp.feature.chat.model.ChatMessage
+import pl.trainerapp.feature.chat.model.MediaRef
 import pl.trainerapp.feature.chat.model.ChatRole
 
 enum class ReviewStatus { Loading, NotFound, Content }
@@ -95,6 +96,11 @@ data class TechniqueVideoUiState(
     val reviewed: Boolean = false,
     val markingReviewed: Boolean = false,
     val now: kotlin.time.Instant? = null,
+    /**
+     * Opened from the workout history and the chat message was not found: the player with the workout's context,
+     * no reply here ("Odpowiedz w czacie").
+     */
+    val fromWorkout: Boolean = false,
 )
 
 sealed interface TechniqueVideoEvent {
@@ -111,6 +117,8 @@ class TechniqueVideoViewModel(
     private val store: VideoReviewStore,
     private val chats: TrainerChatsRepository,
     private val media: ChatMediaSource,
+    /** From the workout history: shown instead of "not found" when the chat lookup finds nothing. */
+    private val openContext: VideoOpenContext? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(TechniqueVideoUiState(viewer = viewer))
     val state: StateFlow<TechniqueVideoUiState> = _state.asStateFlow()
@@ -125,9 +133,31 @@ class TechniqueVideoViewModel(
     fun load() {
         _state.update { it.copy(status = ReviewStatus.Loading) }
         viewModelScope.launch {
-            val found = store.findVideo(mediaId)
+            val found = runCatching { store.findVideo(mediaId) }.getOrNull()
             _state.update {
-                if (found == null) {
+                if (found == null && openContext != null) {
+                    // The set in the workout history names the video: play it from the media id with the workout's context.
+                    it.copy(
+                        status = ReviewStatus.Content,
+                        clientName = openContext.clientName,
+                        message = ChatMessage(
+                            id = mediaId,
+                            author = ChatRole.Client,
+                            text = "",
+                            at = openContext.at ?: store.now,
+                            attachment = MediaRef(
+                                mediaId = mediaId,
+                                exerciseName = openContext.exerciseName,
+                                setNumber = openContext.setNumber,
+                                setCount = openContext.setCount,
+                                weightGrams = openContext.weightGrams,
+                                reps = openContext.reps,
+                            ),
+                        ),
+                        fromWorkout = true,
+                        now = store.now,
+                    )
+                } else if (found == null) {
                     it.copy(status = ReviewStatus.NotFound)
                 } else {
                     it.copy(
@@ -148,7 +178,7 @@ class TechniqueVideoViewModel(
     fun sendReply() {
         val s = _state.value
         val text = s.reply.trim()
-        if (viewer != ChatRole.Trainer || text.isEmpty() || s.sending) return
+        if (viewer != ChatRole.Trainer || s.fromWorkout || text.isEmpty() || s.sending) return
         _state.update { it.copy(sending = true, sendFailed = false) }
         viewModelScope.launch {
             try {
@@ -165,7 +195,7 @@ class TechniqueVideoViewModel(
 
     fun markReviewed() {
         val s = _state.value
-        if (viewer != ChatRole.Trainer || s.reviewed || s.markingReviewed) return
+        if (viewer != ChatRole.Trainer || s.fromWorkout || s.reviewed || s.markingReviewed) return
         _state.update { it.copy(markingReviewed = true) }
         viewModelScope.launch {
             store.markReviewed(mediaId)
@@ -189,8 +219,10 @@ fun TechniqueVideoRoute(
     onBack: () -> Unit,
     onReviewed: () -> Unit = {},
     videoCard: TechniqueVideoCard = NoTechniqueVideoCard,
+    /** Opened from the trainee's workout history: used when the video's chat message cannot be found. */
+    context: VideoOpenContext? = null,
 ) {
-    val viewModel = viewModel(key = "video-$viewer-$mediaId") { TechniqueVideoViewModel(mediaId, viewer, store, chats, mediaSource) }
+    val viewModel = viewModel(key = "video-$viewer-$mediaId") { TechniqueVideoViewModel(mediaId, viewer, store, chats, mediaSource, context) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val currentOnReviewed by rememberUpdatedState(onReviewed)
     LaunchedEffect(viewModel) {
@@ -246,7 +278,8 @@ private fun ReviewContent(
         // 1. Playable only when READY; otherwise the card shows upload/processing progress or the failure.
         videoCard(state.asset, state.asset?.durationMs ?: video.durationMs, if (!trainer) onRetryUpload else null)
         if (state.asset == null) {
-            Text(stringResource(Res.string.video_demo_unavailable), style = MaterialTheme.typography.bodySmall, color = muted)
+            // From the workout history the media may be refused (e.g. the relationship ended): "not shared", no retry.
+            Text(stringResource(if (state.fromWorkout) Res.string.video_not_shared else Res.string.video_demo_unavailable), style = MaterialTheme.typography.bodySmall, color = muted)
         } else if (state.asset.state == MediaState.READY && state.asset.playbackUrl == null) {
             Text(stringResource(Res.string.video_demo_unavailable), style = MaterialTheme.typography.bodySmall, color = muted)
         }
@@ -268,7 +301,10 @@ private fun ReviewContent(
                 Text(message.text, style = MaterialTheme.typography.bodyLarge)
             }
         }
-        if (trainer) {
+        if (trainer && state.fromWorkout) {
+            // The chat message is not here, so the reply goes through the chat.
+            Text(stringResource(Res.string.video_reply_in_chat), style = MaterialTheme.typography.bodyMedium, color = muted)
+        } else if (trainer) {
             // 4. Reply into the same conversation, quoting the video.
             OutlinedTextField(
                 value = state.reply,

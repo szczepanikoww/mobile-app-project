@@ -32,6 +32,8 @@ data class TrainerIntegrations(
     val shareText: ((text: String) -> Unit)? = null,
     /** Opens a trainee's technique video in the chat's player, where the trainer replies to it. */
     val onOpenVideo: ((mediaId: String) -> Unit)? = null,
+    /** Opens a set's video from the workout history with the set's context (shown if the chat message is missing). */
+    val onOpenWorkoutVideo: ((mediaId: String, context: pl.trainerapp.feature.chat.VideoOpenContext) -> Unit)? = null,
     /** Changes when the trainer closes a video, so the views can refresh what still waits for a reply. */
     val videoClosed: Int = 0,
 )

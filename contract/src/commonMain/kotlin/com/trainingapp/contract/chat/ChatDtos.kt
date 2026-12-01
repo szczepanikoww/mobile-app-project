@@ -50,8 +50,9 @@ data class MessagesDto(
 
 /**
  * `POST /v1/conversations/{relationshipId}/messages`. Resending the same [id] returns the stored message. A technique
- * video sets [mediaId], [workoutLogId] and [setLogId]; the set and the media must already be on the server, otherwise
- * `409 DEPENDENCY_MISSING` and the message stays queued.
+ * video sets [mediaId], [workoutLogId] and [setLogId]. The media must already be on the server, otherwise
+ * `409 DEPENDENCY_MISSING` and the message stays queued. A set that is not synced yet does not block a video: the
+ * message is stored without the set link and the workout sync links the set (`SetLogDto.techniqueMediaId`).
  */
 @Serializable
 data class SendMessageRequest(

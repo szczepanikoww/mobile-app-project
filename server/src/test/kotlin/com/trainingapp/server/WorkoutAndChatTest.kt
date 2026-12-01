@@ -8,6 +8,7 @@ import com.trainingapp.contract.chat.SendMessageRequest
 import com.trainingapp.contract.exercise.SetType
 import com.trainingapp.contract.media.CreateUploadSessionRequest
 import com.trainingapp.contract.media.MediaKind
+import com.trainingapp.contract.media.MediaLimits
 import com.trainingapp.contract.media.MediaStatusDto
 import com.trainingapp.contract.media.RemoteMediaState
 import com.trainingapp.contract.media.UploadSessionDto
@@ -31,8 +32,12 @@ import io.ktor.client.request.head
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -230,6 +235,92 @@ class WorkoutAndChatTest : ApiTest() {
         val schedule = http.get("/v1/client/schedule") { auth(clientSubject) }.body<com.trainingapp.contract.schedule.ClientScheduleDto>()
         assertEquals(setOf("CONFIRMED", "REQUESTED"), schedule.sessions.map { it.status.name }.toSet())
         assertTrue(schedule.sessions.all { it.location == "Studio Centrum" })
+    }
+
+    /** Starts a technique-video upload and sends the whole file; returns the media id. */
+    private suspend fun HttpClient.uploadTechniqueVideo(rel: String, video: ByteArray = tinyMp4(durationSeconds = 10)): String {
+        val mediaId = Ids.v7().toString()
+        post("/v1/media/upload-sessions") { auth(clientSubject); json(); setBody(CreateUploadSessionRequest(mediaId, MediaKind.TECHNIQUE_VIDEO, video.size.toLong(), "video/mp4", rel)) }
+        patch("/v1/media/uploads/$mediaId") { auth(clientSubject); header("Upload-Offset", "0"); setBody(video) }
+        return mediaId
+    }
+
+    @Test
+    fun `a video sent during the workout is posted at once and linked to its set by the later workout sync`() = api { http ->
+        val rel = http.get("/v1/client/conversations") { auth(clientSubject) }.body<List<ConversationDto>>().single().relationshipId
+        val logId = Ids.v7(); val exId = Ids.v7(); val setId = Ids.v7()
+        val mediaId = http.uploadTechniqueVideo(rel)
+
+        // The set is not on the server yet: the chat message is still accepted, without the set link.
+        val early = http.post("/v1/conversations/$rel/messages") {
+            auth(clientSubject); json(); setBody(SendMessageRequest(mediaId, "Przysiad · seria 1/3", mediaId, logId.toString(), setId.toString()))
+        }
+        assertTrue(early.status.isSuccess(), early.status.toString())
+        assertEquals(mediaId, early.body<MessageDto>().attachments.single().mediaId)
+
+        // "Zapisz trening": the workout sync carries the media id on the set and the server keeps it.
+        val results = http.sync(
+            SyncOperationDto(Ids.v7().toString(), SyncOperationType.UPSERT_LOG, logId.toString(), log = log(logId, null)),
+            SyncOperationDto(Ids.v7().toString(), SyncOperationType.UPSERT_EXERCISE, exId.toString(), exercise = WorkoutExerciseDto(exId.toString(), logId.toString(), 0, squat)),
+            SyncOperationDto(
+                Ids.v7().toString(), SyncOperationType.UPSERT_SET, setId.toString(),
+                set = SetLogDto(setId.toString(), exId.toString(), 0, SetType.WORKING, weightGrams = 90_000, reps = 3, techniqueMediaId = mediaId),
+            ),
+        ).results
+        assertTrue(results.all { it.outcome == SyncOutcome.APPLIED }, results.toString())
+        val set = http.get("/v1/client/workouts") { auth(clientSubject) }.body<WorkoutChangesDto>().sets.single { it.id == setId.toString() }
+        assertEquals(mediaId, set.techniqueMediaId)
+    }
+
+    @Test
+    fun `a synced set may name a video whose upload has not started - no failure, the message links it later`() = api { http ->
+        val rel = http.get("/v1/client/conversations") { auth(clientSubject) }.body<List<ConversationDto>>().single().relationshipId
+        val logId = Ids.v7(); val exId = Ids.v7(); val setId = Ids.v7()
+        val unknownMedia = Ids.v7().toString()
+        val results = http.sync(
+            SyncOperationDto(Ids.v7().toString(), SyncOperationType.UPSERT_LOG, logId.toString(), log = log(logId, null)),
+            SyncOperationDto(Ids.v7().toString(), SyncOperationType.UPSERT_EXERCISE, exId.toString(), exercise = WorkoutExerciseDto(exId.toString(), logId.toString(), 0, squat)),
+            SyncOperationDto(
+                Ids.v7().toString(), SyncOperationType.UPSERT_SET, setId.toString(),
+                set = SetLogDto(setId.toString(), exId.toString(), 0, SetType.WORKING, weightGrams = 90_000, reps = 3, techniqueMediaId = unknownMedia),
+            ),
+        ).results
+        assertTrue(results.all { it.outcome == SyncOutcome.APPLIED }, results.toString())
+        assertNull(http.get("/v1/client/workouts") { auth(clientSubject) }.body<WorkoutChangesDto>().sets.single { it.id == setId.toString() }.techniqueMediaId)
+
+        // The upload starts afterwards; its chat message (set now synced) links the set.
+        val mediaId = http.uploadTechniqueVideo(rel)
+        http.post("/v1/conversations/$rel/messages") { auth(clientSubject); json(); setBody(SendMessageRequest(mediaId, null, mediaId, logId.toString(), setId.toString())) }
+        assertEquals(mediaId, http.get("/v1/client/workouts") { auth(clientSubject) }.body<WorkoutChangesDto>().sets.single { it.id == setId.toString() }.techniqueMediaId)
+    }
+
+    @Test
+    fun `the owner uploads a JPEG thumbnail that only the relationship's trainer can read`() = api { http ->
+        val rel = http.get("/v1/client/conversations") { auth(clientSubject) }.body<List<ConversationDto>>().single().relationshipId
+        val mediaId = http.uploadTechniqueVideo(rel)
+        val path = "/v1/media/$mediaId/thumbnail"
+        assertEquals(false, http.get("/v1/media/$mediaId") { auth(clientSubject) }.body<MediaStatusDto>().hasThumbnail)
+        assertEquals(HttpStatusCode.NotFound, http.get(path) { auth(DemoSeed.TRAINER_SUBJECT) }.status)
+
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()) + ByteArray(1000) { it.toByte() }
+        // Not a JPEG, or too large: refused.
+        assertEquals(HttpStatusCode.UnprocessableEntity, http.put(path) { auth(clientSubject); contentType(ContentType.Image.PNG); setBody(jpeg) }.status)
+        assertEquals(HttpStatusCode.UnprocessableEntity, http.put(path) { auth(clientSubject); contentType(ContentType.Image.JPEG); setBody(ByteArray(100) { 1 }) }.status)
+        val huge = jpeg + ByteArray(MediaLimits.MAX_THUMBNAIL_BYTES.toInt())
+        assertEquals(HttpStatusCode.UnprocessableEntity, http.put(path) { auth(clientSubject); contentType(ContentType.Image.JPEG); setBody(huge) }.status)
+        // Only the owner may upload it.
+        assertEquals(HttpStatusCode.NotFound, http.put(path) { auth(DemoSeed.TRAINER_SUBJECT); contentType(ContentType.Image.JPEG); setBody(jpeg) }.status)
+
+        assertEquals(HttpStatusCode.NoContent, http.put(path) { auth(clientSubject); contentType(ContentType.Image.JPEG); setBody(jpeg) }.status)
+        // Sending it again replaces it.
+        assertEquals(HttpStatusCode.NoContent, http.put(path) { auth(clientSubject); contentType(ContentType.Image.JPEG); setBody(jpeg) }.status)
+        assertEquals(true, http.get("/v1/media/$mediaId") { auth(DemoSeed.TRAINER_SUBJECT) }.body<MediaStatusDto>().hasThumbnail)
+        val read = http.get(path) { auth(DemoSeed.TRAINER_SUBJECT) }
+        assertEquals(HttpStatusCode.OK, read.status)
+        assertEquals(ContentType.Image.JPEG, read.contentType()?.withoutParameters())
+        assertTrue(jpeg.contentEquals(read.body<ByteArray>()))
+        // Another trainer cannot see it.
+        assertEquals(HttpStatusCode.NotFound, http.get(path) { auth("tr-anna") }.status)
     }
 
     /** A minimal ISO-BMFF file: `ftyp`, then `moov/mvhd` with the given duration, then filler `mdat`. */

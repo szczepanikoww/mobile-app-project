@@ -119,6 +119,9 @@
     <string name="workout_plan_line">Plan: %1$s</string>
     <string name="workout_open_video">Obejrzyj wideo techniki</string>
     <string name="workout_video">Wideo techniki</string>
+    <string name="workout_video_of_set">Nagranie serii %1$s, %2$s</string>
+    <string name="video_not_shared">Nagranie nie jest udostępnione.</string>
+    <string name="video_reply_in_chat">Odpowiedz na to nagranie w czacie.</string>
     <string name="set_warmup_short">R</string>
     <string name="set_plan_was">plan %1$s</string>
     <string name="outcome_as_planned">Zgodnie z planem</string>

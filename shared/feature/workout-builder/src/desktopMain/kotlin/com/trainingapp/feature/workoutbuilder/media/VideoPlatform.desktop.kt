@@ -14,7 +14,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import com.trainingapp.designsystem.theme.AppTheme
 import com.trainingapp.designsystem.theme.Spacing
+import com.trainingapp.contract.media.MediaKind
 import com.trainingapp.domain.media.PickedVideo
+import com.trainingapp.domain.media.VideoProblem
 import com.trainingapp.domain.media.VideoValidator
 import com.trainingapp.feature.workoutbuilder.resources.Res
 import com.trainingapp.feature.workoutbuilder.resources.video_desktop_playback
@@ -29,12 +31,13 @@ import java.util.UUID
 
 /** The desktop preview has no camera; it picks a file and cannot read its duration (the server checks it). */
 @Composable
-actual fun rememberVideoPicker(onResult: (VideoPickResult) -> Unit): VideoPickerLauncher {
+actual fun rememberVideoPicker(onResult: (VideoPickResult) -> Unit, kind: MediaKind): VideoPickerLauncher {
     val currentOnResult by rememberUpdatedState(onResult)
-    return remember { desktopPicker { currentOnResult(it) } }
+    return remember(kind) { desktopPicker(kind) { currentOnResult(it) } }
 }
 
-private fun desktopPicker(onResult: (VideoPickResult) -> Unit): VideoPickerLauncher =
+/** MP4 only (decision V1); no thumbnail on the desktop, so its videos show the placeholder. */
+private fun desktopPicker(kind: MediaKind, onResult: (VideoPickResult) -> Unit): VideoPickerLauncher =
     object : VideoPickerLauncher {
         override val canRecord: Boolean = false
 
@@ -42,17 +45,19 @@ private fun desktopPicker(onResult: (VideoPickResult) -> Unit): VideoPickerLaunc
 
         override fun pickFromGallery() {
             val dialog = FileDialog(null as Frame?, "", FileDialog.LOAD).apply {
-                setFilenameFilter { _, name -> name.lowercase().let { it.endsWith(".mp4") || it.endsWith(".mov") || it.endsWith(".m4v") } }
+                setFilenameFilter { _, name -> name.lowercase().endsWith(".mp4") }
                 isVisible = true
             }
             val name = dialog.file ?: return onResult(VideoPickResult.Cancelled)
             val source = File(dialog.directory, name)
             val dir = File(System.getProperty("user.home"), ".trainingapp/videos").apply { mkdirs() }
-            val target = File(dir, "${UUID.randomUUID()}.${source.extension.ifEmpty { "mp4" }}")
+            // The dialog's filter is only a hint on some systems: the name is checked again.
+            if (!source.name.lowercase().endsWith(".mp4")) return onResult(VideoPickResult.Rejected(VideoProblem.UNSUPPORTED_FORMAT))
+            val target = File(dir, "${UUID.randomUUID()}.mp4")
             val result = runCatching {
                 source.copyTo(target)
-                val video = PickedVideo(target.absolutePath, target.length(), durationMs = null, thumbnailPath = null)
-                VideoValidator.validate(video)?.let { problem ->
+                val video = PickedVideo(target.absolutePath, target.length(), durationMs = null, thumbnailPath = null, contentType = "video/mp4")
+                VideoValidator.validate(video, kind)?.let { problem ->
                     target.delete()
                     VideoPickResult.Rejected(problem)
                 } ?: VideoPickResult.Picked(video)

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.VideoCall
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.trainingapp.contract.exercise.SetType
 import com.trainingapp.designsystem.component.ActionRow
+import com.trainingapp.designsystem.component.AppFilterChip
 import com.trainingapp.designsystem.component.AppBottomSheet
 import com.trainingapp.designsystem.component.AppTextButton
 import com.trainingapp.designsystem.component.BottomActionBar
@@ -91,6 +93,7 @@ import com.trainingapp.designsystem.theme.Sizes
 import com.trainingapp.designsystem.theme.Spacing
 import com.trainingapp.domain.common.TimeSource
 import com.trainingapp.domain.exercise.Exercise
+import com.trainingapp.contract.media.MediaKind
 import com.trainingapp.domain.media.VideoProblem
 import com.trainingapp.domain.workout.LoggedExercise
 import com.trainingapp.domain.workout.RestTimer
@@ -129,7 +132,7 @@ fun LiveWorkoutRoute(
     val currentOnExit by rememberUpdatedState(onExit)
     val currentOnPickExercises by rememberUpdatedState(onPickExercises)
     val emptyWorkoutName = stringResource(Res.string.live_own_workout_name)
-    val picker = rememberVideoPicker(viewModel::onVideoPicked)
+    val picker = rememberVideoPicker(viewModel::onVideoPicked, kind = MediaKind.TECHNIQUE_VIDEO)
 
     LaunchedEffect(Unit) { viewModel.onScreenShown() }
     LaunchedEffect(permission.granted) { viewModel.onNotificationPermissionKnown(permission.granted) }
@@ -140,6 +143,8 @@ fun LiveWorkoutRoute(
                 LiveWorkoutEvent.Exit -> currentOnExit()
                 LiveWorkoutEvent.RequestNotificationPermission -> permission.request(viewModel::onNotificationPermissionResult)
                 is LiveWorkoutEvent.PickExercises -> currentOnPickExercises(event.requestKey)
+                is LiveWorkoutEvent.PickVideo ->
+                    if (event.source == VideoSource.Camera && picker.canRecord) picker.record() else picker.pickFromGallery()
             }
         }
     }
@@ -167,9 +172,11 @@ fun LiveWorkoutRoute(
             onConfirmFinish = viewModel::confirmFinish,
             onDiscard = viewModel::onDiscardClick,
             onConfirmDiscard = viewModel::confirmDiscard,
-            onRecordTechnique = viewModel::onRecordTechniqueClick,
-            onRecordVideo = { viewModel.dismissDialog(); picker.record() },
-            onPickVideo = { viewModel.dismissDialog(); picker.pickFromGallery() },
+            onAddVideo = viewModel::onAddVideoClick,
+            onVideoTargetSet = viewModel::onVideoTargetSet,
+            onVideoSource = viewModel::onVideoSourceClick,
+            onConfirmReplaceVideo = viewModel::confirmReplaceVideo,
+            onCancelReplaceVideo = viewModel::cancelReplaceVideo,
             canRecordVideo = picker.canRecord,
             onRetryVideo = viewModel::onRetryVideo,
             onDismissDialog = viewModel::dismissDialog,
@@ -202,9 +209,13 @@ data class LiveWorkoutActions(
     val onConfirmFinish: () -> Unit = {},
     val onDiscard: () -> Unit = {},
     val onConfirmDiscard: () -> Unit = {},
-    val onRecordTechnique: () -> Unit = {},
-    val onRecordVideo: () -> Unit = {},
-    val onPickVideo: () -> Unit = {},
+    /** "+ Dodaj nagranie" on the current exercise. */
+    val onAddVideo: () -> Unit = {},
+    /** A set chip in the "Dodaj nagranie" sheet. */
+    val onVideoTargetSet: (String) -> Unit = {},
+    val onVideoSource: (VideoSource) -> Unit = {},
+    val onConfirmReplaceVideo: () -> Unit = {},
+    val onCancelReplaceVideo: () -> Unit = {},
     val canRecordVideo: Boolean = true,
     val onRetryVideo: (String) -> Unit = {},
     val onDismissDialog: () -> Unit = {},
@@ -398,12 +409,21 @@ private fun ActiveContent(
                     verticalArrangement = Arrangement.spacedBy(Spacing.s),
                 ) {
                     SecondaryButton(stringResource(Res.string.live_add_set), onClick = { actions.onAddSet(exercise.id) }, icon = Icons.Outlined.Add)
-                    TonalButton(
-                        stringResource(Res.string.live_record_technique),
-                        onClick = actions.onRecordTechnique,
-                        icon = Icons.Outlined.Videocam,
-                        loading = state.importingVideo,
-                    )
+                    // A secondary action next to "Dodaj serię"; it never competes with "Zakończ".
+                    if (!state.noTrainer) {
+                        TonalButton(
+                            stringResource(Res.string.live_add_video),
+                            onClick = actions.onAddVideo,
+                            icon = Icons.Outlined.VideoCall,
+                            loading = state.importingVideo,
+                            enabled = !state.importingVideo,
+                        )
+                    }
+                }
+            }
+            if (state.noTrainer) {
+                item(key = "video-no-trainer") {
+                    Text(stringResource(Res.string.live_video_no_trainer), style = AppTheme.type.compactBody, color = AppTheme.colors.textSecondary)
                 }
             }
             item(key = "add-exercise") {
@@ -467,12 +487,13 @@ private fun MessageBanner(message: LiveMessage, actions: LiveWorkoutActions) {
     val (text, tone) = when (message) {
         LiveMessage.Restored -> stringResource(Res.string.live_restored) to MessageTone.Info
         LiveMessage.VideoSent -> stringResource(Res.string.live_video_sent) to MessageTone.Success
-        LiveMessage.VideoKeptOnSet -> stringResource(Res.string.live_video_kept) to MessageTone.Info
+        LiveMessage.VideoQueued -> stringResource(Res.string.live_video_queued) to MessageTone.Info
         is LiveMessage.VideoRejected -> stringResource(
             when (message.problem) {
                 VideoProblem.TOO_LONG -> Res.string.live_video_too_long
                 VideoProblem.TOO_LARGE -> Res.string.live_video_too_large
                 VideoProblem.EMPTY -> Res.string.live_video_unreadable
+                VideoProblem.UNSUPPORTED_FORMAT -> Res.string.live_video_format
             },
         ) to MessageTone.Error
         LiveMessage.VideoUnreadable -> stringResource(Res.string.live_video_unreadable) to MessageTone.Error
@@ -729,10 +750,44 @@ private fun Dialogs(state: LiveWorkoutUiState, actions: LiveWorkoutActions) {
             confirmButton = { AppTextButton(stringResource(Res.string.live_notifications_allow), onClick = actions.onAcceptNotificationRationale) },
             dismissButton = { AppTextButton(stringResource(Res.string.live_notifications_later), onClick = actions.onDismissDialog) },
         )
-        LiveDialog.VideoSource -> AppBottomSheet(onDismiss = actions.onDismissDialog, title = stringResource(Res.string.live_record_technique)) {
-            Text(stringResource(Res.string.live_video_hint), style = AppTheme.type.compactBody, color = AppTheme.colors.textSecondary)
-            if (actions.canRecordVideo) ActionRow(Icons.Outlined.Videocam, stringResource(Res.string.live_video_record), onClick = actions.onRecordVideo)
-            ActionRow(Icons.Outlined.PhotoLibrary, stringResource(Res.string.live_video_pick), onClick = actions.onPickVideo)
+        is LiveDialog.AddVideo -> AddVideoSheet(state, dialog, actions)
+        is LiveDialog.ConfirmReplaceVideo -> AlertDialog(
+            onDismissRequest = actions.onCancelReplaceVideo,
+            title = { Text(stringResource(Res.string.live_video_replace_title, dialog.setNumber)) },
+            text = { Text(stringResource(Res.string.live_video_replace_body), style = AppTheme.type.body) },
+            confirmButton = { AppTextButton(stringResource(Res.string.live_video_replace_confirm), onClick = actions.onConfirmReplaceVideo) },
+            dismissButton = { AppTextButton(stringResource(Res.string.live_keep_training), onClick = actions.onCancelReplaceVideo) },
+        )
+    }
+}
+
+/**
+ * "Dodaj nagranie": the set of the current exercise the video is for (default: the last ticked set), then camera or
+ * gallery. A set that already has a video shows a camera icon; choosing it asks before replacing (decision V2).
+ */
+@Composable
+private fun AddVideoSheet(state: LiveWorkoutUiState, dialog: LiveDialog.AddVideo, actions: LiveWorkoutActions) {
+    val exercise = state.log?.exercise(dialog.exerciseEntryId) ?: return
+    AppBottomSheet(onDismiss = actions.onDismissDialog, title = stringResource(Res.string.live_add_video)) {
+        Text(state.exerciseName(exercise.exerciseId), style = AppTheme.type.bodyStrong, color = AppTheme.colors.text)
+        Text(stringResource(Res.string.live_video_set_label), style = AppTheme.type.label, color = AppTheme.colors.textSecondary)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            exercise.sets.forEachIndexed { index, set ->
+                val hasVideo = set.techniqueMediaId != null
+                val hasVideoLabel = stringResource(Res.string.live_video_set_has_video)
+                AppFilterChip(
+                    label = stringResource(Res.string.live_video_set_chip, index + 1),
+                    selected = set.id == dialog.setId,
+                    onClick = { actions.onVideoTargetSet(set.id) },
+                    leadingIcon = if (hasVideo) Icons.Outlined.Videocam else null,
+                    modifier = if (hasVideo) Modifier.semantics { stateDescription = hasVideoLabel } else Modifier,
+                )
+            }
         }
+        Text(stringResource(Res.string.live_video_hint), style = AppTheme.type.compactBody, color = AppTheme.colors.textSecondary)
+        if (actions.canRecordVideo) {
+            ActionRow(Icons.Outlined.Videocam, stringResource(Res.string.live_video_record), onClick = { actions.onVideoSource(VideoSource.Camera) })
+        }
+        ActionRow(Icons.Outlined.PhotoLibrary, stringResource(Res.string.live_video_pick), onClick = { actions.onVideoSource(VideoSource.Gallery) })
     }
 }

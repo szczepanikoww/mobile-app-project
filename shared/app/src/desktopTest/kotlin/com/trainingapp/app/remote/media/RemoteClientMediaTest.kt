@@ -1,5 +1,13 @@
 package com.trainingapp.app.remote.media
 
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.trainingapp.data.db.TrainingDatabase
+import com.trainingapp.data.db.createTrainingDatabase
+import com.trainingapp.data.media.TechniquePost
+import com.trainingapp.data.media.TechniquePostStore
+import com.trainingapp.data.media.ThumbnailResult
+import com.trainingapp.domain.common.TimeSource
+import java.util.Properties
 import com.trainingapp.contract.media.CreateUploadSessionRequest
 import com.trainingapp.contract.media.MediaKind
 import com.trainingapp.contract.media.RemoteMediaState
@@ -194,33 +202,42 @@ class RemoteClientMediaTest {
         assertNull(RemoteClientMediaRemoteDataSource(notFound.api(), RemoteClientContext(NoChat)).status(mediaId))
     }
 
-    // ---- outbox ----
+    // ---- outbox (persistent queue, docs/plans/client-technique-video.md §4.3) ----
 
-    private val videoContext = TechniqueVideoContext("w1", "e1", "Martwy ciąg", 3, 4, 110_000, 5)
+    private val videoContext = TechniqueVideoContext("w1", "e1", "Martwy ciąg", 3, 4, 110_000, 5, setLogId = "s3")
 
-    private fun outboxFor(server: Server, scope: CoroutineScope) =
-        RemoteTechniqueVideoOutbox(
-            ApiClientChatServer(server.api()), server.context(), scope,
-            dependencyRetryDelaysMs = listOf(100, 100), backgroundRetryDelaysMs = listOf(1_000, 1_000),
-        )
+    private fun newStore() = TechniquePostStore(
+        createTrainingDatabase(JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY, Properties(), TrainingDatabase.Schema)),
+        Dispatchers.Unconfined,
+    )
+
+    private class Clock(var now: Long = 1_000) : TimeSource {
+        override fun nowEpochMs() = now
+    }
+
+    private fun outboxFor(server: Server, store: TechniquePostStore = newStore(), clock: Clock = Clock()) =
+        RemoteTechniqueVideoOutbox(ApiClientChatServer(server.api()), server.context(), store, clock, dependencyRetryDelaysMs = listOf(100, 100), backoffMs = listOf(1_000, 5_000))
 
     private val stored = """{"id":"$mediaId","seq":1,"senderId":"c-1","text":"x","createdAt":"2026-11-11T10:00:00Z","attachments":[{"mediaId":"$mediaId","state":"UPLOADING"}]}"""
 
     @Test
-    fun sendsTheVideoMessageWithTheMediaIdAsMessageIdAndACaption() = runTest {
+    fun sendsTheVideoMessageWithTheMediaIdAsMessageIdTheSetAndACaption() = runTest {
         val server = Server { r ->
             if (r.url.encodedPath.endsWith("conversations")) respond(conversations, HttpStatusCode.OK, json)
             else respond(stored, HttpStatusCode.Created, json)
         }
+        val store = newStore()
 
-        assertTrue(outboxFor(server, this).send("", mediaId, videoContext))
+        assertTrue(outboxFor(server, store).send("", mediaId, videoContext))
 
         val post = server.calls(HttpMethod.Post, "v1/conversations/rel-1/messages").single()
         val body = (post.body as TextContent).text
         assertTrue(body.contains("\"id\":\"$mediaId\""))
         assertTrue(body.contains("\"mediaId\":\"$mediaId\""))
+        assertTrue(body.contains("\"workoutLogId\":\"w1\""))
+        assertTrue(body.contains("\"setLogId\":\"s3\""))
         assertTrue(body.contains("Martwy ciąg · seria 3/4 · 110 kg × 5"))
-        assertFalse(body.contains("setLogId"))
+        assertEquals(TechniquePost.State.SENT, store.get(mediaId)?.state)
     }
 
     @Test
@@ -233,40 +250,61 @@ class RemoteClientMediaTest {
                 else -> respond(stored, HttpStatusCode.Created, json)
             }
         }
-        assertTrue(outboxFor(server, this).send("rel-1", mediaId, videoContext))
+        assertTrue(outboxFor(server).send("rel-1", mediaId, videoContext))
         assertEquals(3, posts)
     }
 
     @Test
-    fun whenOfflineItReturnsFalseAndKeepsRetryingInTheBackground() = runTest {
+    fun aPostQueuedOfflineSurvivesTheProcessAndIsSentOnceWhenOnline() = runTest {
         var online = false
         var posts = 0
         val server = Server { r ->
             when {
-                r.url.encodedPath.endsWith("conversations") -> respond(conversations, HttpStatusCode.OK, json)
                 !online -> throw java.io.IOException("down")
+                r.url.encodedPath.endsWith("conversations") -> respond(conversations, HttpStatusCode.OK, json)
                 else -> {
                     posts++
                     respond(stored, HttpStatusCode.Created, json)
                 }
             }
         }
-        val background = TestScope(testScheduler)
-        val sent = outboxFor(server, background).send("rel-1", mediaId, videoContext)
-        assertFalse(sent)
+        val store = newStore()
+        assertFalse(outboxFor(server, store).send("rel-1", mediaId, videoContext))
         assertEquals(0, posts)
+        assertEquals(TechniquePost.State.PENDING, store.get(mediaId)?.state)
 
+        // A new outbox over the same database: the app was killed and started again, now online.
         online = true
-        background.advanceTimeBy(1_100)
-        background.runCurrent()
-        // The HTTP engine answers on its own threads: wait in real time.
-        withContext(Dispatchers.Default) { repeat(100) { if (posts == 0) delay(20) } }
-
+        val restarted = outboxFor(server, store)
+        restarted.drain(force = true)
         assertEquals(1, posts)
-        background.advanceTimeBy(10_000)
-        background.runCurrent()
-        withContext(Dispatchers.Default) { delay(100) }
-        assertEquals(1, posts) // stops after success
+        restarted.drain(force = true)
+        assertEquals(1, posts) // sent once: never a duplicate message
+    }
+
+    @Test
+    fun aPlainDrainWaitsForTheBackOff() = runTest {
+        var down = true
+        var posts = 0
+        val server = Server { r ->
+            when {
+                r.url.encodedPath.endsWith("conversations") -> respond(conversations, HttpStatusCode.OK, json)
+                down -> respond("""{"code":"UNAVAILABLE","message":"x"}""", HttpStatusCode.ServiceUnavailable, json)
+                else -> {
+                    posts++
+                    respond(stored, HttpStatusCode.Created, json)
+                }
+            }
+        }
+        val clock = Clock()
+        val outbox = outboxFor(server, clock = clock)
+        assertFalse(outbox.send("rel-1", mediaId, videoContext))
+        down = false
+        outbox.drain()
+        assertEquals(0, posts) // still in its 1 s pause
+        clock.now += 1_000
+        outbox.drain()
+        assertEquals(1, posts)
     }
 
     @Test
@@ -279,8 +317,34 @@ class RemoteClientMediaTest {
                 respond("""{"code":"CONFLICT","message":"the relationship is not active"}""", HttpStatusCode.Conflict, json)
             }
         }
-        assertFalse(outboxFor(server, this).send("rel-1", mediaId, videoContext))
+        val store = newStore()
+        val outbox = outboxFor(server, store)
+        assertFalse(outbox.send("rel-1", mediaId, videoContext))
+        outbox.drain(force = true)
         assertEquals(1, posts)
+        assertEquals(TechniquePost.State.REFUSED, store.get(mediaId)?.state)
+    }
+
+    // ---- thumbnail ----
+
+    @Test
+    fun uploadsTheThumbnailAsJpegAndGivesUpOnARefusal() = runTest {
+        var answer = HttpStatusCode.NoContent
+        val server = Server { respond("", answer) }
+        val jpeg = byteArrayOf(-1, -40, -1, 0)
+        val source = RemoteClientMediaRemoteDataSource(server.api(), RemoteClientContext(NoChat), readBytes = { jpeg })
+
+        assertEquals(ThumbnailResult.Uploaded, source.uploadThumbnail(mediaId, MediaKind.TECHNIQUE_VIDEO, "/t.jpg"))
+        val put = server.calls(HttpMethod.Put, "v1/media/$mediaId/thumbnail").single()
+        assertEquals("image/jpeg", put.body.contentType?.toString())
+        assertTrue(jpeg.contentEquals(put.bytes()))
+
+        answer = HttpStatusCode.UnprocessableEntity
+        assertEquals(ThumbnailResult.NotSent, source.uploadThumbnail(mediaId, MediaKind.TECHNIQUE_VIDEO, "/t.jpg"))
+        answer = HttpStatusCode.ServiceUnavailable
+        assertEquals(ThumbnailResult.Interrupted, source.uploadThumbnail(mediaId, MediaKind.TECHNIQUE_VIDEO, "/t.jpg"))
+        // Demo videos go to the trainer API, which takes no thumbnails.
+        assertEquals(ThumbnailResult.NotSent, source.uploadThumbnail(mediaId, MediaKind.EXERCISE_DEMO, "/t.jpg"))
     }
 
     private object NoChat : pl.trainerapp.feature.chat.data.remote.ChatServerApi {

@@ -3,7 +3,6 @@ package com.trainingapp.feature.workoutlogging.logger
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.trainingapp.contract.exercise.TrackingType
-import com.trainingapp.contract.media.MediaKind
 import com.trainingapp.domain.common.AppLanguage
 import com.trainingapp.domain.common.IdGenerator
 import com.trainingapp.domain.common.TimeSource
@@ -12,11 +11,11 @@ import com.trainingapp.domain.exercise.ExerciseRepository
 import com.trainingapp.domain.media.MediaAsset
 import com.trainingapp.domain.media.MediaRepository
 import com.trainingapp.domain.media.VideoProblem
-import com.trainingapp.domain.media.VideoValidator
 import com.trainingapp.domain.workout.CurrentClient
 import com.trainingapp.domain.workout.PreviousPerformance
 import com.trainingapp.domain.workout.RestAlarmCommand
 import com.trainingapp.domain.workout.RestAlarmPlanner
+import com.trainingapp.domain.workout.SendTechniqueVideo
 import com.trainingapp.domain.workout.SetField
 import com.trainingapp.domain.workout.SetLog
 import com.trainingapp.domain.workout.TechniqueVideoContext
@@ -54,18 +53,28 @@ sealed interface LiveDialog {
 
     /** Removing an exercise that already has ticked sets loses them, so it is confirmed. */
     data class ConfirmRemoveExercise(val exerciseEntryId: String, val completedSets: Int) : LiveDialog
-    data object VideoSource : LiveDialog
+
+    /** "Dodaj nagranie": which set of the current exercise the video is for, and camera or gallery. */
+    data class AddVideo(val exerciseEntryId: String, val setId: String) : LiveDialog
+
+    /** A set has at most one video (decision V2): replacing it is confirmed before the picker opens. */
+    data class ConfirmReplaceVideo(val exerciseEntryId: String, val setId: String, val setNumber: Int, val source: VideoSource) : LiveDialog
 
     /** One line before the first system prompt for notifications. */
     data object NotificationRationale : LiveDialog
 }
 
+/** Where the technique video comes from. */
+enum class VideoSource { Camera, Gallery }
+
 sealed interface LiveMessage {
     data object Restored : LiveMessage
+
+    /** The server accepted the chat message. */
     data object VideoSent : LiveMessage
 
-    /** The video is linked to the set, but there is no chat on this platform to send it to. */
-    data object VideoKeptOnSet : LiveMessage
+    /** The video is linked to the set and stored; it reaches the trainer when the device is online. Never "sent". */
+    data object VideoQueued : LiveMessage
     data class VideoRejected(val problem: VideoProblem) : LiveMessage
     data object VideoUnreadable : LiveMessage
     data object VideoFailed : LiveMessage
@@ -91,6 +100,10 @@ data class LiveWorkoutUiState(
     val saveFailed: Boolean = false,
     val starting: Boolean = false,
     val importingVideo: Boolean = false,
+    /** The set the next picked video is for, chosen in [LiveDialog.AddVideo]. */
+    val videoTargetSetId: String? = null,
+    /** The client has no trainer: "Dodaj nagranie" is replaced by a hint. */
+    val noTrainer: Boolean = false,
     val dialog: LiveDialog? = null,
     val message: LiveMessage? = null,
     val languageTag: String = "pl",
@@ -107,6 +120,9 @@ sealed interface LiveWorkoutEvent {
 
     /** Open the exercise library in pick mode; the selection comes back through [ExercisePickerCoordinator]. */
     data class PickExercises(val requestKey: String) : LiveWorkoutEvent
+
+    /** Open the camera or the gallery (the UI owns the platform picker); the result comes back to [LiveWorkoutViewModel.onVideoPicked]. */
+    data class PickVideo(val source: VideoSource) : LiveWorkoutEvent
 }
 
 /**
@@ -144,6 +160,8 @@ class LiveWorkoutViewModel(
 
     /** The client's stored workouts, for "Poprzednio" of exercises added while logging. */
     private var history: List<WorkoutLog> = emptyList()
+
+    private val sendVideo = SendTechniqueVideo(media, outbox, client)
 
     init {
         viewModelScope.launch {
@@ -192,6 +210,7 @@ class LiveWorkoutViewModel(
                         exercises = exercises,
                         previous = previous,
                         message = if (restored != null) LiveMessage.Restored else null,
+                        noTrainer = client.hasNoTrainer,
                     )
                 }
                 if (restored != null) {
@@ -393,8 +412,6 @@ class LiveWorkoutViewModel(
         }
     }
 
-    fun onRecordTechniqueClick() = _state.update { it.copy(dialog = LiveDialog.VideoSource) }
-
     fun dismissDialog() = _state.update { it.copy(dialog = null) }
 
     fun dismissMessage() = _state.update { it.copy(message = null) }
@@ -414,10 +431,55 @@ class LiveWorkoutViewModel(
         notificationsGranted = granted
     }
 
-    /** The set a technique video belongs to: the last ticked set of the current exercise, else its current set. */
+    /** The set a technique video belongs to by default: the last ticked set of the current exercise, else its current set. */
     fun videoTargetSetId(log: WorkoutLog): String? {
         val exercise = log.currentExercise ?: return null
         return exercise.sets.lastOrNull { it.isCompleted }?.id ?: exercise.currentSet?.id ?: exercise.sets.firstOrNull()?.id
+    }
+
+    /** "+ Dodaj nagranie": opens the sheet with the default set selected. */
+    fun onAddVideoClick() {
+        val log = _state.value.log ?: return
+        if (_state.value.importingVideo) return
+        val exercise = log.currentExercise ?: return
+        val setId = videoTargetSetId(log) ?: return
+        _state.update { it.copy(dialog = LiveDialog.AddVideo(exercise.id, setId), noTrainer = client.hasNoTrainer) }
+    }
+
+    /** A set chip in the sheet. */
+    fun onVideoTargetSet(setId: String) {
+        val dialog = _state.value.dialog as? LiveDialog.AddVideo ?: return
+        if (_state.value.log?.exercise(dialog.exerciseEntryId)?.sets?.any { it.id == setId } != true) return
+        _state.update { it.copy(dialog = dialog.copy(setId = setId)) }
+    }
+
+    /** Camera or gallery in the sheet. A set that already has a video asks before it is replaced. */
+    fun onVideoSourceClick(source: VideoSource) {
+        val dialog = _state.value.dialog as? LiveDialog.AddVideo ?: return
+        val exercise = _state.value.log?.exercise(dialog.exerciseEntryId) ?: return
+        val index = exercise.sets.indexOfFirst { it.id == dialog.setId }
+        if (index < 0) return
+        if (exercise.sets[index].techniqueMediaId != null) {
+            _state.update { it.copy(dialog = LiveDialog.ConfirmReplaceVideo(dialog.exerciseEntryId, dialog.setId, index + 1, source)) }
+        } else {
+            launchPicker(dialog.setId, source)
+        }
+    }
+
+    fun confirmReplaceVideo() {
+        val dialog = _state.value.dialog as? LiveDialog.ConfirmReplaceVideo ?: return
+        launchPicker(dialog.setId, dialog.source)
+    }
+
+    /** Back from the replace question to the sheet, with the same set. */
+    fun cancelReplaceVideo() {
+        val dialog = _state.value.dialog as? LiveDialog.ConfirmReplaceVideo ?: return
+        _state.update { it.copy(dialog = LiveDialog.AddVideo(dialog.exerciseEntryId, dialog.setId)) }
+    }
+
+    private fun launchPicker(setId: String, source: VideoSource) {
+        _state.update { it.copy(dialog = null, videoTargetSetId = setId) }
+        viewModelScope.launch { _events.send(LiveWorkoutEvent.PickVideo(source)) }
     }
 
     fun onVideoPicked(result: VideoPickResult) {
@@ -432,32 +494,32 @@ class LiveWorkoutViewModel(
 
     private fun attachVideo(result: VideoPickResult.Picked) {
         val log = _state.value.log ?: return
-        val setId = videoTargetSetId(log) ?: return
-        VideoValidator.validate(result.video, MediaKind.TECHNIQUE_VIDEO)?.let { problem ->
-            _state.update { it.copy(message = LiveMessage.VideoRejected(problem)) }
-            return
-        }
+        // The set chosen in the sheet; after process death (camera app open) the default rule.
+        val setId = _state.value.videoTargetSetId?.takeIf { log.set(it) != null } ?: videoTargetSetId(log) ?: return
         if (_state.value.importingVideo) return
-        _state.update { it.copy(importingVideo = true) }
+        val exercise = log.exerciseOfSet(setId) ?: return
+        val set = log.set(setId) ?: return
+        val context = TechniqueVideoContext(
+            workoutLogId = log.id,
+            exerciseId = exercise.exerciseId,
+            exerciseName = _state.value.exerciseName(exercise.exerciseId),
+            setNumber = exercise.sets.indexOfFirst { it.id == setId } + 1,
+            setCount = exercise.sets.size,
+            weightGrams = set.weightGrams,
+            reps = set.reps,
+            setLogId = setId,
+        )
+        _state.update { it.copy(importingVideo = true, videoTargetSetId = null) }
         viewModelScope.launch {
             try {
-                val asset = media.import(result.video, MediaKind.TECHNIQUE_VIDEO, ownerUserId = client.clientId)
-                val current = _state.value.log ?: return@launch
-                persist(WorkoutLogReducer.attachTechniqueVideo(current, setId, asset.id))
-                val exercise = current.exerciseOfSet(setId)
-                val setIndex = exercise?.sets?.indexOfFirst { it.id == setId } ?: -1
-                val set = current.set(setId)
-                val context = TechniqueVideoContext(
-                    workoutLogId = current.id,
-                    exerciseId = exercise?.exerciseId.orEmpty(),
-                    exerciseName = _state.value.exerciseName(exercise?.exerciseId.orEmpty()),
-                    setNumber = setIndex + 1,
-                    setCount = exercise?.sets?.size ?: 0,
-                    weightGrams = set?.weightGrams,
-                    reps = set?.reps,
-                )
-                val sent = outbox.send(client.trainerRelationshipId, asset.id, context)
-                _state.update { it.copy(importingVideo = false, message = if (sent) LiveMessage.VideoSent else LiveMessage.VideoKeptOnSet) }
+                val outcome = sendVideo(result.video, context) { mediaId -> mutateLog { WorkoutLogReducer.attachTechniqueVideo(it, setId, mediaId) } }
+                val message = when (outcome) {
+                    is SendTechniqueVideo.Result.Sent -> LiveMessage.VideoSent
+                    is SendTechniqueVideo.Result.Queued -> LiveMessage.VideoQueued
+                    is SendTechniqueVideo.Result.Rejected -> LiveMessage.VideoRejected(outcome.problem)
+                    SendTechniqueVideo.Result.Busy -> null
+                }
+                _state.update { it.copy(importingVideo = false, message = message ?: it.message) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

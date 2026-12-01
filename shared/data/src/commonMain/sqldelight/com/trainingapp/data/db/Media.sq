@@ -13,7 +13,9 @@ CREATE TABLE media_asset (
     state TEXT NOT NULL,
     progress REAL NOT NULL,
     playback_url TEXT,
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    -- The video's preview frame on the server: 0 = still to send, 1 = sent, 2 = given up (refused or not supported).
+    thumbnail_uploaded INTEGER NOT NULL DEFAULT 0
 );
 
 selectAllMedia:
@@ -23,7 +25,9 @@ selectMedia:
 SELECT * FROM media_asset WHERE id = ?;
 
 selectMediaToUpload:
-SELECT * FROM media_asset WHERE state IN ('QUEUED', 'UPLOADING', 'PROCESSING');
+SELECT * FROM media_asset
+WHERE state IN ('QUEUED', 'UPLOADING', 'PROCESSING')
+   OR (state = 'READY' AND thumbnail_uploaded = 0 AND thumbnail_path IS NOT NULL);
 
 insertMedia:
 INSERT OR IGNORE INTO media_asset(id, owner_trainer_id, kind, local_path, thumbnail_path, duration_ms, size_bytes, content_type, state, progress, playback_url, updated_at)
@@ -31,3 +35,36 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateMediaState:
 UPDATE media_asset SET state = ?, progress = ?, playback_url = ?, updated_at = ? WHERE id = ?;
+
+updateThumbnailUploaded:
+UPDATE media_asset SET thumbnail_uploaded = ? WHERE id = ?;
+
+-- A technique video's chat message, stored before the first attempt so it is posted even after process death
+-- (docs/plans/client-technique-video.md §4.3). The message id is the media id, so retries never duplicate it.
+-- state: PENDING (to send), SENT (the server accepted it), REFUSED (the server refused it for good).
+CREATE TABLE technique_post (
+    media_id TEXT NOT NULL PRIMARY KEY,
+    relationship_id TEXT NOT NULL,
+    caption TEXT NOT NULL,
+    workout_log_id TEXT,
+    set_log_id TEXT,
+    state TEXT NOT NULL,
+    attempts INTEGER NOT NULL,
+    next_attempt_at INTEGER NOT NULL
+);
+
+insertTechniquePost:
+INSERT OR IGNORE INTO technique_post(media_id, relationship_id, caption, workout_log_id, set_log_id, state, attempts, next_attempt_at)
+VALUES (?, ?, ?, ?, ?, 'PENDING', 0, 0);
+
+selectTechniquePost:
+SELECT * FROM technique_post WHERE media_id = ?;
+
+selectPendingTechniquePosts:
+SELECT * FROM technique_post WHERE state = 'PENDING' ORDER BY next_attempt_at;
+
+updateTechniquePostState:
+UPDATE technique_post SET state = ? WHERE media_id = ?;
+
+updateTechniquePostAttempt:
+UPDATE technique_post SET attempts = ?, next_attempt_at = ?, relationship_id = ? WHERE media_id = ?;

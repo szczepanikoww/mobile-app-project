@@ -1,0 +1,14 @@
+-- Version 3 → 4 (docs/plans/client-technique-video.md): the thumbnail upload flag of a video and the persistent chat
+-- post of technique videos. Fresh installs get both from Media.sq.
+ALTER TABLE media_asset ADD COLUMN thumbnail_uploaded INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE technique_post (
+    media_id TEXT NOT NULL PRIMARY KEY,
+    relationship_id TEXT NOT NULL,
+    caption TEXT NOT NULL,
+    workout_log_id TEXT,
+    set_log_id TEXT,
+    state TEXT NOT NULL,
+    attempts INTEGER NOT NULL,
+    next_attempt_at INTEGER NOT NULL
+);

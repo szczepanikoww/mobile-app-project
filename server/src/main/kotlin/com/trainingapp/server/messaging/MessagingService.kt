@@ -117,18 +117,26 @@ class MessagingService(private val db: Db, private val identity: IdentityService
         if (text != null && text.length > 4000) throw invalid("text")
         val mediaId = request.mediaId?.let { runCatching { Uuid.parse(it) }.getOrNull() ?: throw invalid("mediaId") }
         if (text == null && mediaId == null) throw invalid("text")
-        val workoutLogId = request.workoutLogId?.let { runCatching { Uuid.parse(it) }.getOrNull() ?: throw invalid("workoutLogId") }
-        val setLogId = request.setLogId?.let { runCatching { Uuid.parse(it) }.getOrNull() ?: throw invalid("setLogId") }
+        var workoutLogId = request.workoutLogId?.let { runCatching { Uuid.parse(it) }.getOrNull() ?: throw invalid("workoutLogId") }
+        var setLogId = request.setLogId?.let { runCatching { Uuid.parse(it) }.getOrNull() ?: throw invalid("setLogId") }
         if (mediaId != null) {
             val media = MediaAssets.selectAll().where { MediaAssets.id eq mediaId }.singleOrNull()
                 ?: throw ApiException(409, ErrorCode.DEPENDENCY_MISSING, "media not uploaded yet")
             if (media[MediaAssets.ownerUserId] != user.id || media[MediaAssets.relationshipId] != relationshipId) throw invalid("mediaId")
         }
         if (setLogId != null) {
-            // The set must already be synced (FK); the weight/reps shown with a video are read from it, not copied.
+            // The set is linked only once it is synced (FK). A technique video is sent during the workout, before the
+            // workout is saved and synced: the message is accepted without the link, and the workout sync puts the
+            // media id on the set (WorkoutSyncService.upsertSet). The chat never waits for the sync.
             val ok = with(training) { setBelongsTo(setLogId, workoutLogId, relationship.clientId) }
-            if (!ok) throw ApiException(409, ErrorCode.DEPENDENCY_MISSING, "set not synced yet")
+            if (!ok) {
+                if (mediaId == null) throw ApiException(409, ErrorCode.DEPENDENCY_MISSING, "set not synced yet")
+                setLogId = null
+                workoutLogId = null
+            }
         }
+        val linkedLog = workoutLogId
+        val linkedSet = setLogId
         val conversationId = conversation[Conversations.id]
         val created = attempt(SqlState.UNIQUE_VIOLATION) {
             val seq = Conversations.updateReturning(listOf(Conversations.lastSeq), where = { Conversations.id eq conversationId }) {
@@ -140,8 +148,8 @@ class MessagingService(private val db: Db, private val identity: IdentityService
                 it[Messages.seq] = seq
                 it[senderId] = user.id
                 it[body] = text
-                it[Messages.workoutLogId] = workoutLogId
-                it[Messages.setLogId] = setLogId
+                it[Messages.workoutLogId] = linkedLog
+                it[Messages.setLogId] = linkedSet
             }
             if (mediaId != null) {
                 MessageAttachments.insert {
@@ -149,7 +157,7 @@ class MessagingService(private val db: Db, private val identity: IdentityService
                     it[position] = 0
                     it[MessageAttachments.mediaId] = mediaId
                 }
-                if (setLogId != null) with(training) { attachTechniqueMedia(setLogId, mediaId) }
+                if (linkedSet != null) with(training) { attachTechniqueMedia(linkedSet, mediaId) }
             }
             seq
         }

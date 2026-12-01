@@ -28,6 +28,11 @@ class RemoteClientContext(private val api: ChatServerApi) {
     /** The relationship id, or `null` until it is known. */
     val relationshipId: String? get() = _relationship.value?.relationshipId
 
+    private val _hasNoTrainer = MutableStateFlow(false)
+
+    /** The last successful refresh found no conversation at all: this client has no trainer (yet). */
+    val hasNoTrainer: StateFlow<Boolean> = _hasNoTrainer.asStateFlow()
+
     private val lock = Mutex()
 
     /** Every relationship from the last successful refresh, by id: the client may open any of their conversations. */
@@ -41,6 +46,7 @@ class RemoteClientContext(private val api: ChatServerApi) {
             }
             known.value = rows.associateBy { it.relationshipId }
             _relationship.value = rows.firstOrNull { it.canSend } ?: rows.firstOrNull()
+            _hasNoTrainer.value = rows.isEmpty()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -58,6 +64,7 @@ class RemoteClientContext(private val api: ChatServerApi) {
 
     fun clear() {
         _relationship.value = null
+        _hasNoTrainer.value = false
         known.value = emptyMap()
     }
 }

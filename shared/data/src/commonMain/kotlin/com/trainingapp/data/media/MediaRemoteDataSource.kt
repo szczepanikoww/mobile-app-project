@@ -1,6 +1,7 @@
 package com.trainingapp.data.media
 
 import com.trainingapp.contract.media.CreateUploadSessionRequest
+import com.trainingapp.contract.media.MediaKind
 import com.trainingapp.contract.media.MediaStatusDto
 import com.trainingapp.contract.media.RemoteMediaState
 import com.trainingapp.domain.common.NetworkMonitor
@@ -17,6 +18,17 @@ sealed interface UploadResult {
     data object Rejected : UploadResult
 }
 
+/** What happened to a video's preview frame (`PUT /v1/media/{id}/thumbnail`). */
+enum class ThumbnailResult {
+    Uploaded,
+
+    /** The connection dropped or the server is busy: sent again later. */
+    Interrupted,
+
+    /** Refused for good, or this server has no thumbnails: not sent again. The video is not affected. */
+    NotSent,
+}
+
 /**
  * Upload sessions to private storage (architecture section 9.3): resumable, idempotent by media id, and the server
  * decides when the media is ready.
@@ -25,6 +37,9 @@ interface MediaRemoteDataSource {
     suspend fun upload(request: CreateUploadSessionRequest, localPath: String, onProgress: suspend (Float) -> Unit): UploadResult
 
     suspend fun status(mediaId: String): MediaStatusDto?
+
+    /** Sends the video's JPEG preview frame once its upload session exists. Default: no thumbnails on this server. */
+    suspend fun uploadThumbnail(mediaId: String, kind: MediaKind, jpegPath: String): ThumbnailResult = ThumbnailResult.NotSent
 }
 
 /**

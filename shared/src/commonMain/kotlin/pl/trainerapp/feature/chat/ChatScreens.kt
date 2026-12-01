@@ -3,7 +3,10 @@ package pl.trainerapp.feature.chat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -607,6 +610,13 @@ private fun VideoAttachment(video: MediaRef, asset: MediaAsset?, mine: Boolean, 
             .padding(Layout.medium),
         verticalArrangement = Arrangement.spacedBy(Layout.tiny),
     ) {
+        // The preview frame (docs/plans/client-technique-video.md §5.3); the play icon only when READY.
+        rememberVideoThumbnail(video.mediaId)?.let { frame ->
+            Box(Modifier.width(120.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                Image(frame, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                if (ready) Icon(Icons.Outlined.PlayCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(Layout.small), verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 if (ready) Icons.Outlined.PlayCircle else Icons.Outlined.Videocam,
