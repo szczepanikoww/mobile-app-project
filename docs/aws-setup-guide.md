@@ -242,13 +242,15 @@ Creating it yourself sets the retention (the default is "never expire") and avoi
 
 | Variable | Value |
 |---|---|
-| `TRAINER_PROFILE` / `AUTH_MODE` | `local` / `dev`: demo tokens (`Bearer dev.<subject>`), Flyway on start, synthetic demo seed. Outside `local` the server accepts only Firebase tokens, which the showcase does not use. |
+| `TRAINER_PROFILE` / `AUTH_MODE` | `local` / `firebase` (decision 2026-12-02, [real-device.md](plans/real-device.md) R1): Flyway on start, synthetic demo seed, and only Firebase ID tokens are accepted (`dev.<subject>` is refused). The seeded demo accounts need a linked Firebase account (`tools/firebase-link-trainers.ps1`); new users register in the app. |
+| `FIREBASE_PROJECT_ID` | `trainer-app-5a5cd` (not a secret; tokens from another project are refused) |
 | `DB_URL` | `jdbc:postgresql://<rds-endpoint>:5432/trainer` |
 | `DB_OWNER_USER` / `DB_OWNER_PASSWORD` | `trainer_owner` / `/trainer/db-owner-password` |
 | `DB_APP_USER` / `DB_APP_PASSWORD` | `trainer_app` / `/trainer/db-app-password` |
 | `JWT_SECRET`, `DATA_KEY`, `MEDIA_SIGNING_KEY`, `FAKE_PAYMENT_WEBHOOK_SECRET` | from Parameter Store (step 5) |
 | `DATA_KEY_ID` | `aws-1` |
-| `PUBLIC_BASE_URL` | `http://<alb-dns-name>` (media links point here) |
+| `MEDIA_BUCKET` | the bucket from step 4: videos and thumbnails are stored there (the task role may use only this bucket). Without it media stays on the task's disk and is lost on every deployment. |
+| `PUBLIC_BASE_URL` | `http://<alb-dns-name>`, or `https://<id>.cloudfront.net` behind CloudFront (media links point here) |
 
 The demo tokens are not authentication: anyone who knows the ALB address can act as a demo user. That is acceptable only because every record is synthetic.
 

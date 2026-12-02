@@ -133,4 +133,28 @@ class CatalogueAndAccountTest : ApiTest() {
         assertEquals("en", locale.locale)
     }
 
+    @Test
+    fun `a newly registered trainer is in the public catalogue with a first policy and follows renames`() = api { client ->
+        val request = CreateAccountRequest("8f3c0e3e-0000-7000-8000-000000000003", "Teodor Świeży", RoleDto.TRAINER, "pl", "Europe/Warsaw", "demo-2026-11", "demo-2026-11")
+        val me = client.post("/v1/accounts") { auth("fresh-trainer"); json(); setBody(request) }.body<MeDto>()
+
+        // Clients find the new trainer under "Znajdź trenera", also by a name without diacritics.
+        val found = client.get("/v1/public/trainers?text=swiezy").body<List<TrainerSummaryDto>>()
+        assertEquals(listOf(me.userId), found.map { it.id })
+        val profile = client.get("/v1/public/trainers/${me.userId}").body<TrainerProfileDto>()
+        assertEquals("Teodor Świeży", profile.summary.name)
+        // The Standard preset is the first policy, so booking requests can be made once a price is set.
+        assertEquals(1, profile.cancellationPolicy!!.version)
+        assertEquals(24, profile.cancellationPolicy!!.freeCancellationHours)
+
+        // Registration retried: still one listing and one policy.
+        client.post("/v1/accounts") { auth("fresh-trainer"); json(); setBody(request) }
+        assertEquals(1, count("SELECT count(*) FROM catalogue.trainer_listing WHERE trainer_id = '${me.userId}'"))
+        assertEquals(1, count("SELECT count(*) FROM catalogue.policy_version WHERE trainer_id = '${me.userId}'"))
+
+        client.patch("/v1/me") { auth("fresh-trainer"); json(); setBody(UpdateMeRequest(displayName = "Teodor Nowy")) }
+        assertEquals("Teodor Nowy", client.get("/v1/public/trainers/${me.userId}").body<TrainerProfileDto>().summary.name)
+        assertEquals(listOf(me.userId), client.get("/v1/public/trainers?text=nowy").body<List<TrainerSummaryDto>>().map { it.id })
+    }
+
 }

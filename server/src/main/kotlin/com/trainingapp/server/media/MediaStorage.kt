@@ -9,12 +9,17 @@ import java.nio.file.StandardCopyOption
 /** The upload exceeded the allowed size; nothing is kept. */
 class TooLargeException : RuntimeException("Upload too large")
 
-/** Object storage for media bytes. Local disk in development; S3 later behind the same interface. */
+/** Object storage for media bytes: local disk in development, S3 ([S3MediaStorage]) when `MEDIA_BUCKET` is set. */
 interface MediaStorage {
     /** Streams [input] to [key]; throws [TooLargeException] (and keeps nothing) past [maxBytes]. Returns the byte count. */
     fun write(key: String, input: InputStream, maxBytes: Long): Long
     fun read(key: String): InputStream?
     fun exists(key: String): Boolean
+
+    companion object {
+        fun from(dir: String, bucket: MediaBucket?): MediaStorage =
+            if (bucket == null) LocalMediaStorage(dir) else S3MediaStorage(BlobStore.s3(bucket), dir)
+    }
 }
 
 class LocalMediaStorage(dir: String) : MediaStorage {

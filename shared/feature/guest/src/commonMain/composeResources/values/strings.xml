@@ -197,4 +197,5 @@
         <item quantity="one">%d available</item>
         <item quantity="other">%d available</item>
     </plurals>
+    <string name="find_trainer_title">Find a trainer</string>
 </resources>

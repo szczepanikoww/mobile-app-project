@@ -120,6 +120,7 @@ class MediaService(
             throw ApiException(409, ErrorCode.CONFLICT, "offset mismatch")
         }
         if (newSize == size) {
+            storage.commit(key)
             db.tx {
                 val changed = MediaAssets.update({ (MediaAssets.id eq id) and (MediaAssets.state eq MediaState.UPLOADING) }) { it[state] = MediaState.PROCESSING }
                 if (changed > 0) {
@@ -157,6 +158,7 @@ class MediaService(
         val key = "thumbs/$id.jpg"
         storage.delete(key)
         storage.append(key, 0, bytes.inputStream(), MediaLimits.MAX_THUMBNAIL_BYTES)
+        storage.commit(key)
         db.tx { MediaAssets.update({ MediaAssets.id eq id }) { it[thumbnailKey] = key } }
     }
 

@@ -14,19 +14,39 @@ fun setting(name: String, default: String = ""): String =
     providers.gradleProperty(name).orNull ?: localProperties.getProperty(name) ?: default
 fun quoted(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
+// The team's shared signing key (docs/plans/real-device.md §4.1), never committed: with it every computer builds an APK
+// that updates the installed one and passes Google sign-in (its SHA-1 is in Firebase). Without it: the local debug key.
+val sharedKeystore: File? = setting("signing.storeFile").takeIf { it.isNotBlank() }?.let { rootProject.file(it) }?.takeIf { it.exists() }
+
+// Every commit raises the version, so a newer APK installs over an older one.
+val commitCount: Int = runCatching {
+    providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }.standardOutput.asText.get().trim().toInt()
+}.getOrDefault(1)
+
 android {
     namespace = "pl.trainerapp"
+    signingConfigs {
+        if (sharedKeystore != null) {
+            create("shared") {
+                storeFile = sharedKeystore
+                storePassword = setting("signing.storePassword")
+                keyAlias = setting("signing.keyAlias")
+                keyPassword = setting("signing.keyPassword")
+            }
+        }
+    }
     // 36: required by the Stripe PaymentSheet dependencies (androidx.activity 1.12, core 1.17). targetSdk stays 35.
     compileSdk = 36
     defaultConfig {
         applicationId = "pl.trainerapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = commitCount
+        versionName = "0.1.$commitCount"
         // `-Ptrainer.backend=local` (the emulator reaches this computer at 10.0.2.2) or a URL; default: demo data.
         // The same server serves the client/guest API (/v1) and the trainer API (/api/v1).
-        buildConfigField("String", "TRAINER_BACKEND", "\"${providers.gradleProperty("trainer.backend").getOrElse("demo")}\"")
+        // Also readable from local.properties, so a phone build needs no command-line flag (docs/plans/real-device.md).
+        buildConfigField("String", "TRAINER_BACKEND", quoted(setting("trainer.backend", "demo")))
         // `-Ptrainer.auth=dev` (default), or `firebase` (needs firebase.apiKey).
         buildConfigField("String", "TRAINER_AUTH", quoted(setting("trainer.auth", "dev")))
         buildConfigField("String", "FIREBASE_API_KEY", quoted(setting("firebase.apiKey")))
@@ -34,8 +54,15 @@ android {
     }
     buildTypes {
         // Plain HTTP only to a local development server, only in debug builds.
-        getByName("debug") { manifestPlaceholders["networkSecurityConfig"] = "@xml/network_security_config_debug" }
-        getByName("release") { manifestPlaceholders["networkSecurityConfig"] = "@xml/network_security_config" }
+        getByName("debug") {
+            manifestPlaceholders["networkSecurityConfig"] = "@xml/network_security_config_debug"
+            signingConfigs.findByName("shared")?.let { signingConfig = it }
+        }
+        // Release: HTTPS only (the server behind CloudFront, docs/plans/real-device.md §2.2).
+        getByName("release") {
+            manifestPlaceholders["networkSecurityConfig"] = "@xml/network_security_config"
+            signingConfigs.findByName("shared")?.let { signingConfig = it }
+        }
     }
     buildFeatures {
         compose = true

@@ -10,3 +10,7 @@ artifacts/
 
 # IDE (Eclipse / VS Code Java) build output
 bin/
+
+# Signing keys (docs/plans/real-device.md §12): never committed
+*.jks
+*.keystore

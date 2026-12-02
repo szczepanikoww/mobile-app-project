@@ -6,7 +6,8 @@ FROM eclipse-temurin:17-jre
 COPY build/install/server /app
 # The heap may use most of the task's memory (the JVM default is a quarter of it).
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=75"
-# Media is kept on the task's local disk until an S3 storage exists, so it is lost on every redeploy.
+# Media goes to S3 when the task sets MEDIA_BUCKET; these directories are then only staging and cache. Without it the
+# media stays on the task's local disk and is lost on every redeploy.
 ENV MEDIA_STORAGE_DIR=/tmp/media-storage MEDIA_DIR=/tmp/media
 WORKDIR /tmp
 USER 1000

@@ -65,7 +65,7 @@ class TrainerMediaService(
     private val clock: ServerClock,
     private val config: AppConfig,
     private val audit: AuditLog,
-    private val storage: MediaStorage = LocalMediaStorage(config.mediaDir),
+    private val storage: MediaStorage = MediaStorage.from(config.mediaDir, config.mediaBucket),
     private val processor: MediaProcessor = LocalProcessor,
 ) {
     private val upload = "upload"

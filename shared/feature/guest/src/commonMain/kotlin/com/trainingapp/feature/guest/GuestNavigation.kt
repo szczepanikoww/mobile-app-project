@@ -25,6 +25,8 @@ import com.trainingapp.feature.guest.trainerprofile.TrainerProfileActions
 import com.trainingapp.feature.guest.trainerprofile.TrainerProfileScreen
 import com.trainingapp.feature.guest.trainerprofile.TrainerProfileViewModel
 import com.trainingapp.feature.guest.trainerprofile.VideoPlayerSlot
+import com.trainingapp.feature.guest.trainers.FindTrainerScreen
+import com.trainingapp.feature.guest.trainers.TrainersActions
 import com.trainingapp.feature.guest.welcome.WelcomeScreen
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
@@ -38,6 +40,10 @@ data object GuestWelcomeDestination
 /** The guest shell: Start, Trenerzy and Siłownie tabs. */
 @Serializable
 data object GuestHomeDestination
+
+/** "Znajdź trenera" for a signed-in client: the trainer list without the guest shell (no sign-in, no join panel). */
+@Serializable
+data object FindTrainerDestination
 
 @Serializable
 data class TrainerProfileDestination(val trainerId: String)
@@ -128,6 +134,23 @@ fun NavGraphBuilder.guestGraph(
                 onLogIn = { openAuth(AuthMode.LogIn, null) },
                 onRegister = { openAuth(AuthMode.Register, null) },
             ),
+        )
+    }
+    composable<FindTrainerDestination> {
+        val viewModel: GuestCatalogViewModel = koinViewModel()
+        val state by viewModel.state.collectAsStateWithLifecycle()
+        FindTrainerScreen(
+            state = state,
+            actions = TrainersActions(
+                onTextChange = viewModel::onTrainerTextChange,
+                onQueryChange = viewModel::onTrainerQueryChange,
+                onClearFilters = viewModel::clearTrainerFilters,
+                onViewModeChange = viewModel::onViewModeChange,
+                onOpenTrainer = { navController.navigate(TrainerProfileDestination(it)) },
+                onRetry = viewModel::retryTrainers,
+                onPendingSheetShown = viewModel::consumePendingFilterSheet,
+            ),
+            onBack = { navController.popBackStack() },
         )
     }
     composable<TrainerProfileDestination> { entry ->

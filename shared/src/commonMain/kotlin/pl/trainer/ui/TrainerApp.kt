@@ -307,13 +307,15 @@ private fun InviteSheet(invite: InviteState, share: ((String) -> Unit)?, onRegen
         }
         when {
             invite.link != null -> {
+                // Messengers often do not link trainingapp://, so the code is in the message too (docs/plans/real-device.md §5.3).
+                val codeLine = tr(Res.string.invite_code, invite.link.code)
                 WhiteCard {
                     Text(tr(Res.string.invite_link_label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(invite.link.url, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = Layout.tiny))
-                    Text(tr(Res.string.invite_code, invite.link.code), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Text(codeLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = Layout.tiny))
                 }
-                if (share != null) PrimaryButton(tr(Res.string.invite_share)) { share(invite.link.message(intro)) }
+                if (share != null) PrimaryButton(tr(Res.string.invite_share)) { share(invite.link.message(intro, codeLine)) }
                 OutlinedButton(onClick = { clipboard.setText(AnnotatedString(invite.link.url)); copied = true }, shape = Layout.pill,
                     modifier = Modifier.fillMaxWidth().heightIn(min = Layout.target)) {
                     Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(Layout.small))

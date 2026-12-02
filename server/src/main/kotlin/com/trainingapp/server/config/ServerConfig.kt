@@ -1,5 +1,7 @@
 package com.trainingapp.server.config
 
+import com.trainingapp.server.media.MediaBucket
+
 /**
  * Server settings, read from environment variables. Defaults suit the `local` profile with docker-compose.
  * Secrets have no production default: a non-local profile refuses to start without them.
@@ -43,6 +45,7 @@ data class ServerConfig(
                 ),
                 media = MediaConfig(
                     storageDir = env["MEDIA_STORAGE_DIR"] ?: "build/media-storage",
+                    bucket = MediaBucket.fromEnv(env),
                     publicBaseUrl = env["PUBLIC_BASE_URL"] ?: "http://localhost:${env["PORT"] ?: "8080"}",
                     signingKey = secret("MEDIA_SIGNING_KEY", "local-media-signing-key"),
                     playbackTtlSeconds = 15 * 60,
@@ -103,10 +106,13 @@ enum class AuthMode {
 data class AuthConfig(val mode: AuthMode, val firebaseProjectId: String)
 
 data class MediaConfig(
+    /** Local media directory; with [bucket], only the staging area and cache for S3. */
     val storageDir: String,
     val publicBaseUrl: String,
     val signingKey: String,
     val playbackTtlSeconds: Long,
+    /** `MEDIA_BUCKET`: media in S3 instead of the local disk (which ECS loses on every deployment). */
+    val bucket: MediaBucket? = null,
 )
 
 data class PaymentConfig(

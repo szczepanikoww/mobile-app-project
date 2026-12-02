@@ -2,6 +2,7 @@ package com.trainingapp.server.platform
 
 import com.trainingapp.server.config.AuthConfig
 import com.trainingapp.server.config.AuthMode
+import com.trainingapp.server.media.MediaBucket
 import java.util.Base64
 
 /**
@@ -22,8 +23,10 @@ data class AppConfig(
     /** AES-256 key for private columns such as client information. KMS later. */
     val dataKeyId: String,
     val dataKey: ByteArray,
-    /** Where uploaded media is stored in local development (S3 later). */
+    /** Where uploaded media is stored locally; with [mediaBucket], only a temporary area. */
     val mediaDir: String,
+    /** `MEDIA_BUCKET`: media in S3 (docs/plans/real-device.md §2.3). */
+    val mediaBucket: MediaBucket? = null,
     /** Public base URL used in signed media links. */
     val publicBaseUrl: String,
     /** Run the background sweeper (request expiry, outbox). Tests drive it by hand. */
@@ -47,6 +50,7 @@ data class AppConfig(
                 dataKeyId = get("DATA_KEY_ID", "dev-1"),
                 dataKey = Base64.getDecoder().decode(get("DATA_KEY", DEV_KEY)),
                 mediaDir = get("MEDIA_DIR", "build/media"),
+                mediaBucket = MediaBucket.fromEnv(env),
                 publicBaseUrl = get("PUBLIC_BASE_URL", "http://localhost:8080"),
                 runWorker = get("RUN_WORKER", "true").toBoolean(),
             )
