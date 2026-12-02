@@ -37,6 +37,7 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import java.util.UUID
+import kotlin.uuid.toKotlinUuid
 
 /** Trainer-side catalogue: cancellation policy editor, price list and the trainer's own profile. */
 class TrainerCatalogue(private val db: Db, private val clock: ServerClock) {
@@ -157,24 +158,16 @@ class TrainerCatalogue(private val db: Db, private val clock: ServerClock) {
         val bio = request.bio?.takeIf { it.isNotBlank() }
         val specialties = request.specialties.map { it.trim() }
         val headline = request.headline.trim()
-        val exists = TrainerListings.selectAll().where { TrainerListings.trainerId eq trainerId }.any()
-        if (exists) {
-            TrainerListings.update({ TrainerListings.trainerId eq trainerId }) {
-                it[TrainerListings.headline] = headline
-                it[TrainerListings.bio] = bio
-                it[TrainerListings.specialties] = specialties
-                it[isPublic] = request.isPublic
-                it[updatedAt] = now
-            }
-        } else {
-            TrainerListings.insert {
-                it[TrainerListings.trainerId] = trainerId
-                it[TrainerListings.headline] = headline
-                it[TrainerListings.bio] = bio
-                it[TrainerListings.specialties] = specialties
-                it[isPublic] = request.isPublic
-                it[updatedAt] = now
-            }
+        // A trainer from before listings were created at registration gets one here (with a first policy).
+        val id = trainerId.toKotlinUuid()
+        with(TrainerListingWrites) { provisionTrainer(id, name) }
+        TrainerListings.update({ TrainerListings.trainerId eq trainerId }) {
+            it[TrainerListings.headline] = headline
+            it[TrainerListings.bio] = bio
+            it[TrainerListings.specialties] = specialties
+            it[TrainerListings.displayName] = name
+            it[isPublic] = request.isPublic
+            it[updatedAt] = now
         }
         AppUsers.update({ AppUsers.id eq trainerId }) { it[displayName] = name }
         TrainerProfiles.update({ TrainerProfiles.userId eq trainerId }) { it[sessionBufferMinutes] = request.sessionBufferMinutes }
@@ -185,6 +178,7 @@ class TrainerCatalogue(private val db: Db, private val clock: ServerClock) {
                 it[gymId] = gym
             }
         }
+        with(TrainerListingWrites) { refreshTrainerSearchText(id) }
         loadProfile(trainerId)
     }
 

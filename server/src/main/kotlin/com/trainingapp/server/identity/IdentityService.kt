@@ -6,6 +6,7 @@ import com.trainingapp.contract.account.PushPlatform
 import com.trainingapp.contract.account.RoleDto
 import com.trainingapp.contract.account.UpdateMeRequest
 import com.trainingapp.contract.schedule.TrainerRefDto
+import com.trainingapp.server.catalogue.TrainerListingWrites
 import com.trainingapp.server.common.ApiException
 import com.trainingapp.server.common.ErrorCode
 import com.trainingapp.server.common.Ids
@@ -116,7 +117,11 @@ class IdentityService(private val db: Db) {
             if (inserted == null) return@tx resolveIn(token.subject) ?: throw ApiException(409, ErrorCode.CONFLICT, "account exists")
             when (request.startingRole) {
                 RoleDto.CLIENT -> ClientProfiles.insert { it[userId] = id }
-                RoleDto.TRAINER -> TrainerProfiles.insert { it[userId] = id; it[defaultCurrency] = "PLN"; it[sessionBufferMinutes] = 0 }
+                RoleDto.TRAINER -> {
+                    TrainerProfiles.insert { it[userId] = id; it[defaultCurrency] = "PLN"; it[sessionBufferMinutes] = 0 }
+                    // A trainer is findable and bookable from the start: public listing and a first policy.
+                    with(TrainerListingWrites) { provisionTrainer(id, name) }
+                }
             }
             for ((purpose, version) in listOf("TERMS" to request.acceptedTermsVersion, "PRIVACY_POLICY" to request.acceptedPrivacyVersion)) {
                 ConsentRecords.insert {
@@ -148,6 +153,7 @@ class IdentityService(private val db: Db) {
                 request.timeZone?.let { row[timeZone] = it }
                 name?.let { row[displayName] = it }
             }
+            if (name != null && user.isTrainer) with(TrainerListingWrites) { renameTrainer(user.id, name) }
             currentUser(AppUsers.selectAll().where { AppUsers.id eq user.id }.single())
         }
     }

@@ -207,15 +207,7 @@ class CatalogueService(private val db: Db) {
     // ----- Writes owned by the catalogue (search text, G-1/G-4) -----
 
     /** Recomputes the folded search text of a listing from its name, headline, specialties, gyms and districts. */
-    fun JdbcTransaction.refreshTrainerSearchText(trainerId: Uuid) {
-        val listing = TrainerListings.selectAll().where { TrainerListings.trainerId eq trainerId }.singleOrNull() ?: return
-        val gyms = (TrainerGyms innerJoin Gyms).selectAll().where { TrainerGyms.trainerId eq trainerId }
-            .flatMap { listOfNotNull(it[Gyms.name], it[Gyms.district]) }
-        val text = SearchText.normalize(
-            (listOf(listing[TrainerListings.displayName], listing[TrainerListings.headline]) + listing[TrainerListings.specialties] + gyms).joinToString(" "),
-        )
-        TrainerListings.update({ TrainerListings.trainerId eq trainerId }) { it[searchText] = text }
-    }
+    fun JdbcTransaction.refreshTrainerSearchText(trainerId: Uuid) = with(TrainerListingWrites) { refreshTrainerSearchText(trainerId) }
 
     fun JdbcTransaction.refreshGymSearchText(gymId: Uuid) {
         val row = Gyms.selectAll().where { Gyms.id eq gymId }.single()

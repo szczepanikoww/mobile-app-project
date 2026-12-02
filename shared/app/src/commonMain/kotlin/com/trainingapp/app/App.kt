@@ -32,7 +32,7 @@ import com.trainingapp.feature.client.ClientShellRoute
 import com.trainingapp.feature.client.ui.ClientShellActions
 import com.trainingapp.feature.guest.AuthDestination
 import com.trainingapp.feature.guest.ClientHomeDestination
-import com.trainingapp.feature.guest.GuestHomeDestination
+import com.trainingapp.feature.guest.FindTrainerDestination
 import com.trainingapp.feature.guest.guestGraph
 import com.trainingapp.feature.guest.model.AuthRepository
 import com.trainingapp.feature.guest.model.AuthSession
@@ -213,7 +213,7 @@ fun App(
                             onStartWorkout = { navController.navigate(LiveWorkoutDestination) { launchSingleTop = true } },
                             onOpenChat = { navController.navigate(ClientChatDestination()) },
                             onOpenMessages = { navController.navigate(ClientMessagesDestination) { launchSingleTop = true } },
-                            onFindTrainer = { navController.navigate(GuestHomeDestination) },
+                            onFindTrainer = { navController.navigate(FindTrainerDestination) { launchSingleTop = true } },
                             onSwitchToTrainer = if (session != null && Role.Trainer in session.roles) {
                                 { switchRole(Role.Trainer) }
                             } else {

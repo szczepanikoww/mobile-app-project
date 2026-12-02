@@ -13,6 +13,7 @@ object TrainerListings : Table("catalogue.trainer_listing") {
     val specialties = array<String>("specialties")
     val isPublic = bool("is_public")
     val updatedAt = tstz("updated_at")
+    val displayName = text("display_name") // V2 (G-1): the public name, kept in step with the account name
     override val primaryKey = PrimaryKey(trainerId)
 }
 

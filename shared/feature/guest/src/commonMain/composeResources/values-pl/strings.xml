@@ -207,4 +207,5 @@
         <item quantity="many">%d dostępnych</item>
         <item quantity="other">%d dostępnych</item>
     </plurals>
+    <string name="find_trainer_title">Znajdź trenera</string>
 </resources>
