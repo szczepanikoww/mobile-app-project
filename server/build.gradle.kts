@@ -45,6 +45,13 @@ dependencies {
     implementation(libs.hikari)
     implementation(libs.logback)
     implementation(libs.stripe.java)
+    // Media in S3 when MEDIA_BUCKET is set (docs/plans/real-device.md §2.3). The JDK's URL connection is enough here,
+    // so the SDK's default Apache and Netty clients stay out of the image.
+    implementation(libs.aws.s3) {
+        exclude(group = "software.amazon.awssdk", module = "apache-client")
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
+    implementation(libs.aws.urlConnectionClient)
 
     testImplementation(kotlin("test"))
     testImplementation(libs.ktor.server.testHost)

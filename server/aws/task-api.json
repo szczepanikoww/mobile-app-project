@@ -15,11 +15,13 @@
       "portMappings": [{ "containerPort": 8080, "protocol": "tcp", "appProtocol": "http" }],
       "environment": [
         { "name": "TRAINER_PROFILE", "value": "local" },
-        { "name": "AUTH_MODE", "value": "dev" },
+        { "name": "AUTH_MODE", "value": "firebase" },
+        { "name": "FIREBASE_PROJECT_ID", "value": "trainer-app-5a5cd" },
         { "name": "DB_URL", "value": "jdbc:postgresql://<rds-endpoint>:5432/trainer" },
         { "name": "DB_OWNER_USER", "value": "trainer_owner" },
         { "name": "DB_APP_USER", "value": "trainer_app" },
         { "name": "DATA_KEY_ID", "value": "aws-1" },
+        { "name": "MEDIA_BUCKET", "value": "<bucket-name>" },
         { "name": "PUBLIC_BASE_URL", "value": "http://<alb-dns-name>" }
       ],
       "secrets": [

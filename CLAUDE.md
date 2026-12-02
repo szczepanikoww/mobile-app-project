@@ -214,10 +214,11 @@ A map for anyone building or connecting a component. It describes the code as of
 
 [docs/aws-setup-guide.md](docs/aws-setup-guide.md) and [docs/infrastructure-aws.md](docs/infrastructure-aws.md) describe it; the task definition is `server/aws/task-api.json` (image built from `server/Dockerfile`).
 
-- **Releasing `main`:** build and push the image, then force a new ECS deployment. The task runs with `TRAINER_PROFILE=local`, so Flyway migrates on start (as `trainer_owner`; the API connects as `trainer_app`), dev sign-in and the demo seed are on.
+- **Releasing `main`:** build and push the image, then force a new ECS deployment. The task runs with `TRAINER_PROFILE=local`, so Flyway migrates on start (as `trainer_owner`; the API connects as `trainer_app`) and the demo seed is on; sign-in is Firebase only (`AUTH_MODE=firebase`, `FIREBASE_PROJECT_ID`, decision 2026-12-02).
+- **Media** goes to S3 when the task sets `MEDIA_BUCKET` (`S3ObjectStorage` for client/chat media, `S3MediaStorage` for trainer uploads; local disk is only staging and cache). Without it, media lives on the task's disk and is lost on every deployment.
 - **Schema changes** need nothing else: a new `V<n>` migration runs on the next deployment, and `R__grants` covers new tables. A database migrated from a branch whose migration numbers differ from `main` (e.g. the old Stripe `V4`) fails Flyway validation and has to be recreated.
 - **New settings** go into the task definition, secrets into Parameter Store (never the repository); add them to the guide's environment table. Without `PAYMENT_PROVIDER` the server uses the fake provider, which confirms payments by itself, so every payment flow works without Stripe. Stripe test mode needs `PAYMENT_PROVIDER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` and a webhook to `<server>/v1/webhooks/stripe` (Stripe may require HTTPS).
-- **The app against a deployed server:** build with `"-Ptrainer.backend=http://<server address>"`.
+- **The app against a deployed server:** build with `"-Ptrainer.backend=http://<server address>"` (or `trainer.backend=` in `local.properties`); on a real phone see [docs/plans/real-device.md](docs/plans/real-device.md) and README "On a real phone". A shared signing key (`signing.*` in `local.properties`) makes APKs from every computer update each other and pass Google sign-in.
 
 **Maintenance:** `AGENTS.md` is identical to `CLAUDE.md`. Update §10 when you change a module boundary, a shell or integration contract, a route, or a rule above.
 

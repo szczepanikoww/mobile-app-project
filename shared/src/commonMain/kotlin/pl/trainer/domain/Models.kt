@@ -195,7 +195,7 @@ interface TrainerRepository {
 /** The trainer's permanent invitation: a code the client enters, and the link that carries it. */
 data class InviteLink(val code: String, val url: String) {
     /** The text shared with the client. */
-    fun message(intro: String) = listOf(intro, url).joinToString(separator = LineBreak)
+    fun message(intro: String, codeLine: String? = null) = listOfNotNull(intro, url, codeLine).joinToString(separator = LineBreak)
 }
 
 /** The trainer's permanent invite link (decision 2026-11-26): the same one until the trainer generates a new one. */

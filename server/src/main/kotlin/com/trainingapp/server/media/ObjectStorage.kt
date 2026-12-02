@@ -6,10 +6,13 @@ import java.io.RandomAccessFile
 
 /**
  * Private object storage behind an interface (plan §2: S3-compatible; MinIO locally). Keys are opaque
- * (`media/<id>`), never names or user data. [LocalDiskStorage] is the local/test implementation; an S3 adapter
- * implements the same five calls.
+ * (`media/<id>`), never names or user data. [LocalDiskStorage] is the local/test implementation; [S3ObjectStorage]
+ * keeps the objects in S3.
  */
 interface ObjectStorage {
+    /** An object is complete: [append] will not be called for it again. S3 stores it here; the local disk needs nothing. */
+    fun commit(key: String) {}
+
     /** Bytes stored so far, or null when the object does not exist. */
     fun size(key: String): Long?
 
@@ -21,13 +24,23 @@ interface ObjectStorage {
     fun read(key: String, maxBytes: Int): ByteArray?
 
     fun delete(key: String)
+
+    companion object {
+        private val validKey = Regex("[a-z]+/[0-9a-f-]{36}(\\.[a-z]+)?")
+
+        fun requireValidKey(key: String) = require(validKey.matches(key)) { "invalid storage key" }
+
+        /** S3 when `MEDIA_BUCKET` is set, otherwise [storageDir] on the local disk (also S3's staging area). */
+        fun from(storageDir: String, bucket: MediaBucket?): ObjectStorage =
+            if (bucket == null) LocalDiskStorage(storageDir) else S3ObjectStorage(BlobStore.s3(bucket), storageDir)
+    }
 }
 
 class LocalDiskStorage(root: String) : ObjectStorage {
     private val base = File(root).absoluteFile.also { it.mkdirs() }
 
     private fun path(key: String): File {
-        require(Regex("[a-z]+/[0-9a-f-]{36}(\\.[a-z]+)?").matches(key)) { "invalid storage key" }
+        ObjectStorage.requireValidKey(key)
         return File(base, key)
     }
 

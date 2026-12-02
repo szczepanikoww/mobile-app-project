@@ -29,7 +29,6 @@ import com.trainingapp.server.training.ExerciseLibraryImport
 import com.trainingapp.server.platform.Db as TrainerDb
 import com.trainingapp.server.identity.IdentityService
 import com.trainingapp.server.identity.ProfilePhotoService
-import com.trainingapp.server.media.LocalDiskStorage
 import com.trainingapp.server.media.MediaService
 import com.trainingapp.server.media.ObjectStorage
 import com.trainingapp.server.messaging.MessagingService
@@ -62,7 +61,7 @@ class Services(
     val db: Db,
     val config: ServerConfig,
     val paymentProvider: PaymentProvider = PaymentProvider.from(config.payments),
-    storage: ObjectStorage = LocalDiskStorage(config.media.storageDir),
+    storage: ObjectStorage = ObjectStorage.from(config.media.storageDir, config.media.bucket),
     push: PushSender = PushSender.Logging,
 ) {
     val identity = IdentityService(db)
